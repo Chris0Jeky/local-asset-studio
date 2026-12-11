@@ -1,5 +1,6 @@
 import errno
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -112,6 +113,25 @@ class BackendTests(unittest.TestCase):
         self.assertFalse(BackendManager(self.studio).profiles['primary']['vram_guard'])
         for other in ('hidream','h3','qwen21'):self.assertNotIn('vram_guard',self.studio.backends.profiles[other])
 
+    def test_primary_launch_env_sets_gpu_resource_cache_size_on_a_copy_only(self):
+        manager=self.studio.backends;manager.profiles['primary']['pidfile']=str(self.root/'comfyui.pid')
+        launched=MagicMock(pid=4321)
+        with patch.dict(os.environ,{'STUDIO_TEST_SENTINEL':'present'}):
+            os.environ.pop('GPU_RESOURCE_CACHE_SIZE',None)
+            with patch('backends.subprocess.Popen',return_value=launched) as popen:
+                self.assertEqual(manager.launch_recovery(manager.profiles['primary']),4321)
+            env=popen.call_args.kwargs['env']
+            self.assertEqual(env['GPU_RESOURCE_CACHE_SIZE'],'1');self.assertEqual(env['STUDIO_TEST_SENTINEL'],'present')
+            self.assertIsNone(os.environ.get('GPU_RESOURCE_CACHE_SIZE'))
+            for other in ('hidream','h3','qwen21','moss'):
+                with patch('backends.subprocess.Popen',return_value=launched) as popen_other:
+                    manager.launch_recovery(manager.profiles[other])
+                self.assertIs(popen_other.call_args.kwargs['env'] is None, True)  # a failure must not print the environment
+        self.studio.config['primary_gpu_resource_cache_size']=False
+        opted_out=BackendManager(self.studio)
+        self.assertFalse(opted_out.profiles['primary']['gpu_resource_cache_size'])
+        self.assertIsNone(opted_out.launch_env(opted_out.profiles['primary']).get('GPU_RESOURCE_CACHE_SIZE'))
+
     def test_default_primary_reserve_is_the_measured_fixed_0_6(self):
         profile=self.studio.backends.profiles['primary']
         with patch('backends.gpu_memory.read') as read:argv=BackendManager.primary_argv(profile)
@@ -126,9 +146,12 @@ class BackendTests(unittest.TestCase):
         with patch.object(manager,'available',return_value=True),patch.object(manager,'_idle',return_value=True), \
              patch.object(manager,'process',return_value=None),patch.object(manager,'configured_processes',return_value=[]), \
              patch('backends.gpu_memory.launch_reserve_gib',return_value=reserve), \
+             patch.dict(os.environ,{'STUDIO_TEST_SENTINEL':'present'}), \
              patch('backends.subprocess.Popen',return_value=launched) as popen:
-            manager._switch('primary')
-        argv=popen.call_args.args[0]
+            os.environ.pop('GPU_RESOURCE_CACHE_SIZE',None);manager._switch('primary')
+            self.assertIsNone(os.environ.get('GPU_RESOURCE_CACHE_SIZE'))
+        argv=popen.call_args.args[0];env=popen.call_args.kwargs['env']
+        self.assertEqual(env['GPU_RESOURCE_CACHE_SIZE'],'1');self.assertEqual(env['STUDIO_TEST_SENTINEL'],'present')
         self.assertEqual(argv[argv.index('--reserve-vram')+1],'3.8')
         self.assertEqual(manager.operation['launch_reserve']['reserve_gib'],3.8);self.assertEqual(manager.snapshot()['last_launch_reserve']['basis'],'measured')
         self.assertEqual(argv[:3],[manager.profiles['primary']['python'],'-s',manager.profiles['primary']['entry']])

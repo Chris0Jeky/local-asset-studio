@@ -44,6 +44,9 @@ PRIMARY_RESERVE_VRAM=0.6
 # so a VAE decode no longer overflows into WDDM shared memory; load decisions are untouched (docs/RUNTIME-PRECONDITIONS.md
 # section 10). Config `primary_vram_guard: false` leaves it out.
 VRAM_GUARD_PATHS=Path(__file__).resolve().parents[1]/'runtime-patches/comfy-extensions/extra-paths.yaml'
+# The HIP runtime otherwise retains about 2 GB of freed VRAM after jobs. The primary launch carries this in its
+# child environment only; config `primary_gpu_resource_cache_size: false` launches it without the variable.
+PRIMARY_GPU_RESOURCE_CACHE_SIZE='1'
 
 
 class BackendManager:
@@ -62,6 +65,7 @@ class BackendManager:
                        'python':str(python),'port':8188,'entry':str(primary/'main.py'),
                        'disable_pinned_memory':config.get('primary_disable_pinned_memory') is True,
                        'vram_guard':config.get('primary_vram_guard',True) is not False,
+                       'gpu_resource_cache_size':config.get('primary_gpu_resource_cache_size',True) is not False,
                        'reserve_vram':self.configured_reserve(config.get('primary_reserve_vram',PRIMARY_RESERVE_VRAM)),
                        'pidfile':str(primary.parent.parent/'comfyui.pid'),'description':'Everyday image, video and 3D workflows'},
             'hidream':{'id':'hidream','name':'HiDream O1 · isolated','root':str(isolated),'url':'http://127.0.0.1:8192',
@@ -297,6 +301,19 @@ class BackendManager:
         return argv
 
     @staticmethod
+    def launch_env(target):
+        """Child environment for one launch, or None to inherit Studio's environment unchanged.
+
+        Only the primary launch gets a copy of os.environ, so Studio's own environment is never modified:
+        it adds GPU_RESOURCE_CACHE_SIZE, or, when configured off, drops one inherited from Studio's
+        environment. Every other backend keeps Popen's inherit-by-default behaviour exactly as before."""
+        if target.get('id')!='primary':return None
+        env=dict(os.environ)
+        if target.get('gpu_resource_cache_size') is False:env.pop('GPU_RESOURCE_CACHE_SIZE',None)
+        else:env['GPU_RESOURCE_CACHE_SIZE']=PRIMARY_GPU_RESOURCE_CACHE_SIZE
+        return env
+
+    @staticmethod
     def matches_configured_process(profile, executable, argv, cwd):
         if Path(executable).resolve()!=Path(profile['python']).resolve():return False
         # The entry must be the executed script, not a later .py argument to another command.
@@ -402,8 +419,9 @@ class BackendManager:
             self.last_launch_reserve=dict(self.launch_reserve(profile),recorded_at=time.time(),profile=identifier);argv=self.primary_argv(profile,self.last_launch_reserve)
         elif identifier=='hidream':argv=[profile['python'],'-s',profile['entry'],'--install-root',str(Path(profile['root']).parent)]
         else:argv=[profile['python'],'-s',profile['entry'],'--comfy-root',profile['root']]
+        env=self.launch_env(profile)
         with (logs/(stamp+'-out.log')).open('w') as out,(logs/(stamp+'-error.log')).open('w') as err:
-            launched=subprocess.Popen(argv,cwd=profile['root'],stdout=out,stderr=err,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            launched=subprocess.Popen(argv,cwd=profile['root'],stdout=out,stderr=err,env=env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             if callable(on_spawn):
                 on_spawn(launched.pid)
         if identifier=='primary':Path(profile['pidfile']).write_text(str(launched.pid))
@@ -518,17 +536,17 @@ class BackendManager:
                 # second configured process from the stale `owned` snapshot.
                 owned=verified_listeners.get(identifier)
                 if not owned:
-                    stamp=time.strftime('%Y%m%d-%H%M%S')+'-'+self.operation['id'];logs=self.studio.root/'.runtime/backends';logs.mkdir(parents=True,exist_ok=True)
+                    stamp=time.strftime('%Y%m%d-%H%M%S')+'-'+self.operation['id'];logs=self.studio.root/'.runtime/backends';logs.mkdir(parents=True,exist_ok=True);env=None
                     if identifier=='primary':
                         stopped=[p['pid'] for p in self.operation.get('stopped_processes',[])]
                         reserve=dict(self.launch_reserve(target,stopped),recorded_at=time.time(),profile=identifier,stopped_pids=stopped)
-                        argv=self.primary_argv(target,reserve)
+                        argv=self.primary_argv(target,reserve);env=self.launch_env(target)
                         with self.studio.lock:self.last_launch_reserve=reserve;self.operation['launch_reserve']=reserve
                     elif identifier=='hidream':argv=[target['python'],'-s',target['entry'],'--install-root',str(Path(target['root']).parent)]
                     else:argv=[target['python'],'-s',target['entry'],'--comfy-root',target['root']]
                     with (logs/(stamp+'-out.log')).open('w') as out,(logs/(stamp+'-error.log')).open('w') as err:
                         with self.studio.lock:self.operation.update(phase='launch-intent',log_directory=str(logs));self._save()
-                        launched=subprocess.Popen(argv,cwd=target['root'],stdout=out,stderr=err,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                        launched=subprocess.Popen(argv,cwd=target['root'],stdout=out,stderr=err,env=env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                     with self.studio.lock:self.operation.update(pid=launched.pid,phase='launched');self._save()
                     if identifier=='primary':Path(target['pidfile']).write_text(str(launched.pid))
                     for _ in range(120):
