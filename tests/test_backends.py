@@ -126,7 +126,7 @@ class BackendTests(unittest.TestCase):
             for other in ('hidream','h3','qwen21','moss'):
                 with patch('backends.subprocess.Popen',return_value=launched) as popen_other:
                     manager.launch_recovery(manager.profiles[other])
-                self.assertIsNone(popen_other.call_args.kwargs['env'])
+                self.assertIs(popen_other.call_args.kwargs['env'] is None, True)  # a failure must not print the environment
         self.studio.config['primary_gpu_resource_cache_size']=False
         opted_out=BackendManager(self.studio)
         self.assertFalse(opted_out.profiles['primary']['gpu_resource_cache_size'])
