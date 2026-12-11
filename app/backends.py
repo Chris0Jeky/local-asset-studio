@@ -45,7 +45,7 @@ PRIMARY_RESERVE_VRAM=0.6
 # section 10). Config `primary_vram_guard: false` leaves it out.
 VRAM_GUARD_PATHS=Path(__file__).resolve().parents[1]/'runtime-patches/comfy-extensions/extra-paths.yaml'
 # The HIP runtime otherwise retains about 2 GB of freed VRAM after jobs. The primary launch carries this in its
-# child environment only; config `primary_gpu_resource_cache_size: false` leaves that launch inheriting unchanged.
+# child environment only; config `primary_gpu_resource_cache_size: false` launches it without the variable.
 PRIMARY_GPU_RESOURCE_CACHE_SIZE='1'
 
 
@@ -304,11 +304,14 @@ class BackendManager:
     def launch_env(target):
         """Child environment for one launch, or None to inherit Studio's environment unchanged.
 
-        Only the primary launch adds GPU_RESOURCE_CACHE_SIZE, on a copy of os.environ, so Studio's own
-        environment is never modified. Every other backend (and an opted-out primary) keeps Popen's
-        inherit-by-default behaviour exactly as before."""
-        if target.get('id')!='primary' or target.get('gpu_resource_cache_size') is False:return None
-        env=dict(os.environ);env['GPU_RESOURCE_CACHE_SIZE']=PRIMARY_GPU_RESOURCE_CACHE_SIZE;return env
+        Only the primary launch gets a copy of os.environ, so Studio's own environment is never modified:
+        it adds GPU_RESOURCE_CACHE_SIZE, or, when configured off, drops one inherited from Studio's
+        environment. Every other backend keeps Popen's inherit-by-default behaviour exactly as before."""
+        if target.get('id')!='primary':return None
+        env=dict(os.environ)
+        if target.get('gpu_resource_cache_size') is False:env.pop('GPU_RESOURCE_CACHE_SIZE',None)
+        else:env['GPU_RESOURCE_CACHE_SIZE']=PRIMARY_GPU_RESOURCE_CACHE_SIZE
+        return env
 
     @staticmethod
     def matches_configured_process(profile, executable, argv, cwd):

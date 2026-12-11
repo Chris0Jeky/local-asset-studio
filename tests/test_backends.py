@@ -122,7 +122,7 @@ class BackendTests(unittest.TestCase):
                 self.assertEqual(manager.launch_recovery(manager.profiles['primary']),4321)
             env=popen.call_args.kwargs['env']
             self.assertEqual(env['GPU_RESOURCE_CACHE_SIZE'],'1');self.assertEqual(env['STUDIO_TEST_SENTINEL'],'present')
-            self.assertNotIn('GPU_RESOURCE_CACHE_SIZE',os.environ)
+            self.assertIsNone(os.environ.get('GPU_RESOURCE_CACHE_SIZE'))
             for other in ('hidream','h3','qwen21','moss'):
                 with patch('backends.subprocess.Popen',return_value=launched) as popen_other:
                     manager.launch_recovery(manager.profiles[other])
@@ -130,7 +130,7 @@ class BackendTests(unittest.TestCase):
         self.studio.config['primary_gpu_resource_cache_size']=False
         opted_out=BackendManager(self.studio)
         self.assertFalse(opted_out.profiles['primary']['gpu_resource_cache_size'])
-        self.assertIsNone(opted_out.launch_env(opted_out.profiles['primary']))
+        self.assertIsNone(opted_out.launch_env(opted_out.profiles['primary']).get('GPU_RESOURCE_CACHE_SIZE'))
 
     def test_default_primary_reserve_is_the_measured_fixed_0_6(self):
         profile=self.studio.backends.profiles['primary']
@@ -149,7 +149,7 @@ class BackendTests(unittest.TestCase):
              patch.dict(os.environ,{'STUDIO_TEST_SENTINEL':'present'}), \
              patch('backends.subprocess.Popen',return_value=launched) as popen:
             os.environ.pop('GPU_RESOURCE_CACHE_SIZE',None);manager._switch('primary')
-            self.assertNotIn('GPU_RESOURCE_CACHE_SIZE',os.environ)
+            self.assertIsNone(os.environ.get('GPU_RESOURCE_CACHE_SIZE'))
         argv=popen.call_args.args[0];env=popen.call_args.kwargs['env']
         self.assertEqual(env['GPU_RESOURCE_CACHE_SIZE'],'1');self.assertEqual(env['STUDIO_TEST_SENTINEL'],'present')
         self.assertEqual(argv[argv.index('--reserve-vram')+1],'3.8')
