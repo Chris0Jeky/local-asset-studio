@@ -16,6 +16,8 @@
 [Operations](docs/OPERATIONS.md) ·
 [Documentation index](docs/README.md)
 
+**First time on the configured PC?** Follow [Your first picture](docs/START-HERE.md). **Setting up a new machine?** Read [Quickstart](#quickstart) and [Operations](docs/OPERATIONS.md) first: opening the Studio does not by itself mean ComfyUI, custom nodes or model files are ready.
+
 ## What it is
 
 Local Asset Studio is a Python web app that runs on one Windows PC next to a local ComfyUI install. It puts goal-led routes (pick a result, add references, see the planned route, generate) in front of ComfyUI's node graph, and it keeps the graph underneath visible. Each job stores the exact graph it submitted, the settings and reference roles, output hashes, and a record of what the run did and did not prove.
@@ -177,7 +179,7 @@ python -m pip install -r tests/requirements-runtime.txt -r research/game-assets/
 python app/server.py --repo-root .
 ```
 
-Then open `http://127.0.0.1:8191`. `GET /api/identity` returns the app name and workspace path. `GET /api/health` reports `"online": false` until ComfyUI is reachable at `comfy_url`, which defaults to `http://127.0.0.1:8188`. It also carries `build: {sha, started_at}`, the git HEAD read once when the Studio started (`null` without git) and the UTC start time, so a console can tell a Studio running older code than its checkout (`.hosting/manifest.json` declares it to the estate console). Generation needs ComfyUI running. It is not a complete fresh-machine installer: install ComfyUI, the custom nodes and the model files separately.
+Then open `http://127.0.0.1:8191`. `GET /api/identity` returns the app name and workspace path. `GET /api/health` reports `"online": false` until ComfyUI is reachable at `comfy_url`, which defaults to `http://127.0.0.1:8188`. It also carries `build: {sha, started_at}`, the git HEAD read once when the Studio started (`null` without git) and the UTC start time, so a console can tell a Studio running older code than its checkout (`.hosting/manifest.json` declares it to the estate console). Generation needs ComfyUI running. A loaded page proves the Studio is serving, not that generation is ready. This is not a complete fresh-machine installer: install ComfyUI, the custom nodes and the model files separately.
 
 Python 3.12 or newer is required. CI uses 3.12. Pillow is used for validation and finishing, and psutil for the resource probe.
 
