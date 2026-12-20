@@ -11,7 +11,7 @@ jobs:
   contracts:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
@@ -33,7 +33,7 @@ jobs:
       - run: python scripts/studio_adult_illustration_acquisition_plan.py --help
       - run: python scripts/start_prompt_studio.py --help
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
