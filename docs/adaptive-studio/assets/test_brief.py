@@ -178,5 +178,6 @@ class ProductionBriefTests(unittest.TestCase):
         self.assertIn('path-filtered lanes (`ls .github/workflows`', text, 'CLAUDE.md must point at the live workflow list')
         self.assertNotRegex(text, r'\d+ further\s+path-filtered lanes', 'CLAUDE.md must not store a lane count that drifts')
 
+
 if __name__ == '__main__':
     unittest.main()
