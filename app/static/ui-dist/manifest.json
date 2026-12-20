@@ -17,14 +17,14 @@
       "gzipBytes": 1035
     },
     "island.js": {
-      "sha256": "88975d7a64f9a4851771d69c695cb2696e489520d8f8f9410fa44123801e9487",
-      "bytes": 70944,
-      "gzipBytes": 27517
+      "sha256": "439b47147c5fd16d38e054561e13f28998e04d929123cf617c3785cea0d39799",
+      "bytes": 69209,
+      "gzipBytes": 26846
     }
   },
   "budget": {
     "gzipLimitBytes": 153600,
-    "gzipTotalBytes": 28552
+    "gzipTotalBytes": 27881
   },
   "toolchain": {
     "node": "24.13.1",
@@ -32,11 +32,11 @@
       "@vitejs/plugin-vue": "6.0.9",
       "happy-dom": "21.0.4",
       "typescript": "6.0.3",
-      "vite": "8.3.4",
+      "vite": "8.3.8",
       "vitest": "5.0.3",
       "vue": "3.5.43",
       "vue-tsc": "3.3.11"
     },
-    "lockfileSha256": "ee4ae6e488688352c4be22d7ccd8d16fbd4c2a866333aa6d412a3e5113183aa7"
+    "lockfileSha256": "7446d0623746bf425518c54d8a0d7bb4340c5a00abee553b40546da1e0a04fdc"
   }
 }
