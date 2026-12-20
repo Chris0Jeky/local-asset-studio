@@ -173,13 +173,10 @@ class ProductionBriefTests(unittest.TestCase):
                 self.assertLessEqual(routes[anchor][1], routes[asset_id][1], f'{asset_id}: anchor {anchor} comes in a later wave')
         self.assertNotRegex(text, r'(?i)gpt-image-\d|dall-e')
 
-    def test_agent_guide_records_the_current_path_filtered_lane_count(self):
+    def test_agent_guide_points_at_the_live_lane_list_instead_of_a_stored_count(self):
         text = (REPO / 'CLAUDE.md').read_text(encoding='utf-8')
-        workflows = sorted((REPO / '.github/workflows').glob('*.yml'))
-        lanes = [p.name for p in workflows if p.name != 'check.yml' and re.search(r'^\s*paths:', p.read_text(encoding='utf-8'), re.M)]
-        self.assertTrue(lanes)
-        self.assertIn(f'{len(lanes)} further\npath-filtered lanes', text, f'CLAUDE.md must state the live count: {len(lanes)} path-filtered lanes besides check.yml')
-
+        self.assertIn('path-filtered lanes (`ls .github/workflows`', text, 'CLAUDE.md must point at the live workflow list')
+        self.assertNotRegex(text, r'\d+ further\s+path-filtered lanes', 'CLAUDE.md must not store a lane count that drifts')
 
 if __name__ == '__main__':
     unittest.main()
