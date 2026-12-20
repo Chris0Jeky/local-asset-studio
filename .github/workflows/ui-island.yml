@@ -29,7 +29,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
@@ -54,7 +54,7 @@ jobs:
           git diff --stat --exit-code -- ../app/static/ui-dist
           test -z "$(git status --porcelain -- ../app/static/ui-dist)"
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
