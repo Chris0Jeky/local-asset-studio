@@ -183,9 +183,10 @@ class AttemptLedgerTests(unittest.TestCase):
         with self.assertRaises(p.PipelineError): ledger.resolve(self.path, attempt['attempt_id'], experiments=self.experiments)
 
     def test_mutated_ledger_identity_is_refused_before_replay_or_resolution(self):
+        from contextlib import closing
         import sqlite3
         attempt = self.reserve(); self.job()
-        with sqlite3.connect(self.path) as db: db.execute('UPDATE attempts SET job_id=?', ('other',))
+        with closing(sqlite3.connect(self.path)) as db, db: db.execute('UPDATE attempts SET job_id=?', ('other',))
         with self.assertRaises(p.PipelineError): self.reserve()
         with self.assertRaises(p.PipelineError): ledger.resolve(self.path, attempt['attempt_id'], experiments=self.experiments)
 

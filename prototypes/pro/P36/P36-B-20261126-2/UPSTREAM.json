@@ -51,10 +51,12 @@
       "source_path": "prototypes/pro/P36/P36-B-20261125-1/test_consistency.py"
     },
     {
+      "adapted": "Windows only: the private-root test makes one parent directory per name, because owner-models and OWNER-MODELS are the same directory there.",
       "path": "test_export.py",
-      "sha256": "5f0b8f487ce670c27a731003b125c749a01142829ca0bd446fb995db61958b7f",
+      "sha256": "ccbe6933e64a1292c26285e18d38cb45b47fb22b3ed05d528961c040aff9d922",
       "source_git_blob": "618de79684c0bf545645e564318c9dfc96e0d08e",
-      "source_path": "prototypes/pro/P36/P36-B-20261125-1/test_export.py"
+      "source_path": "prototypes/pro/P36/P36-B-20261125-1/test_export.py",
+      "source_sha256": "5f0b8f487ce670c27a731003b125c749a01142829ca0bd446fb995db61958b7f"
     },
     {
       "path": "test_review_regressions.py",
@@ -65,7 +67,7 @@
   ],
   "licence": "Repository-owned source; no top-level licence grant found. Retained in the same repository, not relicensed. Lumenfold schema belongs to the same owner.",
   "pull_request": 2046,
-  "reason": "Reuse prior owned-source family/scorer/export kernel and regression tests on the required fixed base; no parallel reimplementation. New behavior is in guard/admission modules. Original files are byte-identical.",
+  "reason": "Reuse prior owned-source family/scorer/export kernel and regression tests on the required fixed base; no parallel reimplementation. New behavior is in guard/admission modules. Original files are byte-identical except test_export.py, whose row records the change and the original digest.",
   "repository": "Chris0Jeky/local-asset-studio",
   "schema": "las.p36-upstream/1",
   "state_at_read": "open-unmerged"

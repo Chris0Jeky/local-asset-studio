@@ -8,6 +8,7 @@ case decisions and counts contain no paths, random identities or timing data.
 """
 from __future__ import annotations
 
+from contextlib import closing
 import copy
 import json
 from pathlib import Path
@@ -129,7 +130,7 @@ def prove_dispatch(out):
         context['intent']['graph']['2']['inputs']['text'] = 'unbound caller edit'
         return result
     with patch.object(coordinator, '_admit', side_effect=mutate_caller): result = drive(context, port, ticket)
-    with sqlite3.connect(context['simulation_path']) as db:
+    with closing(sqlite3.connect(context['simulation_path'])) as db, db:
         bodies = [row[0] for row in db.execute('SELECT body_sha256 FROM callbacks')]
     p.require(bodies == [expected_body], 'Caller mutation replaced the prepared operation')
     record(name, True, 1, context, port, ticket, result, exact_prepared_body_preserved=True)

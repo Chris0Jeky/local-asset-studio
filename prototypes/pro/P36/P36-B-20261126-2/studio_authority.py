@@ -7,6 +7,7 @@ declarations; this module does not authenticate humans or make art decisions.
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -76,6 +77,11 @@ def read_record(root, relative):
     p.require((before.st_size, before.st_mtime_ns, before.st_ino) ==
               (after.st_size, after.st_mtime_ns, after.st_ino), 'Retained record changed during read')
     return p.decode_json(raw), hashlib.sha256(raw).hexdigest()
+
+
+def _portable_media_path(stored, windows=os.name == 'nt'):
+    """AssetWorkspace stores str(Path), so a Windows Workspace holds media\\... ; receipts are POSIX."""
+    return stored.replace('\\', '/') if windows and type(stored) is str else stored
 
 
 def job_is_settled(job):
@@ -210,6 +216,7 @@ def capture_authority(experiments, family, binding, *, stages=None):
                     row = dict(found) if found else None
                     if not row or row['privacy'] != 'regular' or row['trashed_at'] is not None:
                         block('asset_unavailable', stage, artifact['key']); continue
+                    row['path'] = _portable_media_path(row['path'])
                     p.canonical_bytes(row)
                     p.require(row['review'] in ('unreviewed', 'selected', 'needs_work', 'rejected'),
                               'Unknown stored asset review state')

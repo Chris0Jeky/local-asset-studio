@@ -88,6 +88,12 @@ class CurrentAuthorityTests(unittest.TestCase):
         self.edit('UPDATE assets SET review=? WHERE id=?', ('rejected', self.c['binding']['concept_asset_id']))
         self.reject('asset_review_conflict')
 
+    def test_windows_workspace_separators_are_portable_only_on_windows(self):
+        portable = sa._portable_media_path
+        self.assertEqual(portable('media\\ab\\file.png', windows=True), 'media/ab/file.png')
+        self.assertEqual(portable('media\\ab', windows=False), 'media\\ab')
+        self.assertIsNone(portable(None, windows=True))
+
     def test_changed_workspace_bytes_are_rehashed(self):
         path = self.c['workspace'].file(self.c['binding']['concept_asset_id'])
         path.write_bytes(path.read_bytes() + b'changed')

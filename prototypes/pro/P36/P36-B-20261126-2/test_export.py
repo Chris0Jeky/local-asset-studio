@@ -222,8 +222,9 @@ class ExportTests(unittest.TestCase):
             self.p.record_receipt(admitted, r)
 
     def test_private_named_root_is_rejected_before_opening(self):
-        for name in ('owner-models', '_owner', 'OWNER-MODELS'):
-            root = self.root / name; root.mkdir(); (root / 'a.bin').write_bytes(b'public test fixture')
+        # One parent per name: owner-models and OWNER-MODELS are the same directory on Windows.
+        for index, name in enumerate(('owner-models', '_owner', 'OWNER-MODELS')):
+            root = self.root / str(index) / name; root.mkdir(parents=True); (root / 'a.bin').write_bytes(b'public test fixture')
             with self.subTest(name=name), self.assertRaisesRegex(self.p.PipelineError, 'Private'):
                 self.p.contained_file(root, 'a.bin')
 

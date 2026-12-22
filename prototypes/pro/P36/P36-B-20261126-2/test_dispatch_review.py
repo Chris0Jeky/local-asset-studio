@@ -1,6 +1,7 @@
 """Independent dispatch-boundary regressions; synthetic callbacks and files only."""
 from __future__ import annotations
 
+from contextlib import closing
 import copy
 from pathlib import Path
 import sqlite3
@@ -69,7 +70,7 @@ class IndependentDispatchReviewTests(unittest.TestCase):
 
         with patch.object(coordinator, '_admit', side_effect=mutate_caller):
             result = self.drive()
-        with sqlite3.connect(self.c['simulation_path']) as db:
+        with closing(sqlite3.connect(self.c['simulation_path'])) as db, db:
             sent = [row[0] for row in db.execute('SELECT body_sha256 FROM callbacks')]
         # Refusal is safe; a callback must use the exact frozen prepared body.
         if result['passed']:

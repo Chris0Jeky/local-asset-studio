@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -21,7 +22,7 @@ class SimulationPort:
         self.mode = mode
         self.conditions = {'backend_ready': True, 'budget_allowed': True, 'lease_held': True}
         if conditions is not None: self.conditions.update(conditions)
-        with sqlite3.connect(self.path, timeout=10) as db:
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             db.execute('PRAGMA synchronous=FULL')
             db.execute('CREATE TABLE IF NOT EXISTS callbacks (id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT NOT NULL, body_sha256 TEXT NOT NULL)')
 
@@ -30,7 +31,7 @@ class SimulationPort:
 
     def submit_once(self, attempt_id, body):
         p.require(self.mode in ('accept', 'lost-response', 'malformed'), 'Unsupported simulation mode')
-        with sqlite3.connect(self.path, timeout=10) as db:
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             db.execute('PRAGMA synchronous=FULL')
             cursor = db.execute('INSERT INTO callbacks(attempt_id,body_sha256) VALUES (?,?)', (attempt_id, p.digest(body)))
             number = cursor.lastrowid
@@ -39,7 +40,7 @@ class SimulationPort:
         return {'prompt_id': 'simulation-prompt-' + str(number)}
 
     def count(self):
-        with sqlite3.connect(self.path, timeout=10) as db:
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             return db.execute('SELECT count(*) FROM callbacks').fetchone()[0]
 
 

@@ -1,6 +1,7 @@
 """At-most-once synthetic dispatch with real SQLite, file barriers and processes."""
 from __future__ import annotations
 
+from contextlib import closing
 import copy
 import json
 import os
@@ -189,7 +190,7 @@ class DispatchCoordinatorTests(unittest.TestCase):
         ticket = self.prepare(); self.drive(ticket)
         for value in (None, [], True, 1, 'invalid', {}, {'simulation_only': True, 'prompt_id': 'unbound'}):
             with self.subTest(value=value):
-                with sqlite3.connect(self.c['ledger_path']) as db:
+                with closing(sqlite3.connect(self.c['ledger_path'])) as db, db:
                     db.execute('UPDATE p36_dispatch_tickets SET outcome_json=?', (json.dumps(value),))
                 self.assertFalse(coordinator.inspect_dispatch(self.c['ledger_path'], ticket['attempt_id'])['passed'])
                 result = coordinator.reconcile_dispatch(self.c['ledger_path'], ticket['attempt_id'],
