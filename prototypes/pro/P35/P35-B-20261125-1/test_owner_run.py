@@ -77,6 +77,7 @@ class FakeStudio:
         self.start_loss = False
         self.redirect_identity = None
         self.bad_after_start = None
+        self.list_failures = 0
         self.failed_start_reply = False
         self.stop_requested = False
         self.missing_prompt_ids = False
@@ -128,6 +129,9 @@ class FakeStudio:
                         return self.reply(200, fake.identity)
                     if self.path == "/api/backends":
                         return self.reply(200, fake.backends)
+                    if self.path == "/api/production" and fake.list_failures:
+                        fake.list_failures -= 1
+                        return self.lose_response()
                     if self.path == "/api/production":
                         return self.reply(200, [fake.public(p, full=False) for p in fake.projects.values()])
                     if self.path.startswith("/api/production/"):
@@ -261,7 +265,7 @@ class FakeStudio:
         result.update(name=plan["name"], kind="comparison", parent_project=None, plan_sha256=plan["sha256"],
                       recipe=copy.deepcopy(plan["recipe"]), axis="variants", values=plan["values"], variants=plan["variants"],
                       knowledge_sha256=plan["knowledge_sha256"], combine=None, export_kind=None,
-                      can_reconcile_tracking=False, can_reconcile_batch=False, put_away=False,
+                      can_reconcile_tracking=False, can_reconcile_batch=False, put_away=project.get("put_away", False),
                       put_away_at=None, can_put_away=True, can_bring_back=False)
         result["stages"] = []
         for index, stage in enumerate(plan["stages"]):
@@ -396,6 +400,7 @@ class OwnerRunTests(unittest.TestCase):
     def test_model_hash_size_extra_and_missing_records_are_refused_before_start(self):
         for change in ("hash", "bytes", "extra", "missing"):
             with self.subTest(change=change):
+                self.fake.projects.clear()
                 self.runtime = self.root / change / ".runtime"
                 self.plan["campaign_id"] = hashlib.sha256(change.encode()).hexdigest()
                 for chunk in self.plan["chunks"]:
@@ -459,17 +464,50 @@ class OwnerRunTests(unittest.TestCase):
         self.assertEqual(self.invoke("--start")["state"], "completed")
         self.assertEqual(len([path for path, _ in self.posts() if path == "/api/production"]), len(self.plan["chunks"]))
 
-    def test_an_uncertain_picture_is_not_sent_again_under_another_plan(self):
-        self.fake.bad_after_start = "uncertain"
-        self.invoke("--start", ok=False)
-        self.fake.bad_after_start = None
-        sent = len(self.posts())
-        self.plan["campaign_id"] = hashlib.sha256(b"same pictures, other options").hexdigest()
+    def other_plan(self, runtime=None):
+        self.plan["campaign_id"] = hashlib.sha256(self.plan["campaign_id"].encode()).hexdigest()
         for chunk in self.plan["chunks"]:
             chunk["name"] = chunk["payload"]["name"] = f"P35 {self.plan['campaign_id'][:16]} {chunk['id']}"
         self.write_plan()
-        self.assertIn("outcome is unknown", self.invoke("--start", ok=False)["error"])
-        self.assertEqual(len(self.posts()), sent)
+        self.runtime = runtime or self.runtime
+
+    def test_an_unknown_picture_is_not_sent_again_by_another_plan_or_checkout(self):
+        for lost in ("start", "create"):
+            with self.subTest(lost=lost):
+                self.fake.projects.clear()
+                self.fake.start_loss, self.fake.create_loss = lost == "start", lost == "create"
+                self.other_plan(self.root / lost / ".runtime")
+                self.invoke("--start", ok=False)
+                self.fake.start_loss = self.fake.create_loss = False
+                self.fake.bad_after_start = "running"
+                sent = len(self.posts())
+                self.other_plan(self.root / lost / "second-checkout" / ".runtime")
+                refused = self.invoke("--start", ok=False)
+                self.assertIn("holds this exact picture", refused["error"])
+                self.assertFalse(refused["lock_retained"])
+                self.assertEqual(len(self.posts()), sent)
+
+    def test_two_plans_prepared_together_cannot_both_start(self):
+        first = self.path.read_bytes()
+        self.invoke("--prepare")
+        projects = dict(self.fake.projects)
+        self.fake.projects.clear()  # the second plan listed the projects before the first one created its own
+        self.other_plan()
+        self.invoke("--prepare")
+        self.fake.projects.update({key[::-1]: dict(value, id=key[::-1]) for key, value in projects.items()})
+        self.invoke("--start", ok=False)
+        self.assertEqual([path for path, _ in self.posts() if path.endswith("/start")], [])
+        self.assertEqual(self.journal()["state"], "prepared")
+        for key in projects:
+            self.fake.projects[key[::-1]]["put_away"] = True
+        self.assertEqual(self.invoke("--start")["state"], "completed")
+        self.assertNotEqual(first, self.path.read_bytes())
+
+    def test_a_lost_project_list_does_not_lock_an_unsent_plan(self):
+        self.fake.list_failures = 1
+        self.assertFalse(self.invoke("--start", ok=False)["lock_retained"])
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(self.invoke("--start")["state"], "completed")
 
     def test_journal_replacement_waits_for_a_short_reader(self):
         target = self.root / "journal.json"
@@ -486,6 +524,7 @@ class OwnerRunTests(unittest.TestCase):
     def test_unknown_and_failed_states_stop_before_later_start(self):
         for state in ("mystery", "failed", "cancelled", "uncertain", "stopped", "interrupted"):
             with self.subTest(state=state):
+                self.fake.projects.clear()
                 self.runtime = self.root / state / ".runtime"
                 self.plan["campaign_id"] = hashlib.sha256(state.encode()).hexdigest()
                 for chunk in self.plan["chunks"]:
@@ -646,6 +685,7 @@ class OwnerRunTests(unittest.TestCase):
     def test_wrong_job_ownership_batch_or_prompt_receipt_stops_later_chunks(self):
         for change in ("ownership", "batch", "prompt"):
             with self.subTest(change=change):
+                self.fake.projects.clear()
                 self.runtime = self.root / change / ".runtime"
                 self.plan["campaign_id"] = hashlib.sha256(change.encode()).hexdigest()
                 for chunk in self.plan["chunks"]:

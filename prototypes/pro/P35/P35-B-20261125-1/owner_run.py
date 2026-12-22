@@ -265,26 +265,30 @@ def exclusive_write(path, raw):
     sync_directory(path.parent)
 
 
+def replace_file(temporary, path):
+    if os.name != "nt":
+        os.replace(temporary, path)
+        return
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    replace = kernel.MoveFileExW
+    replace.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    replace.restype = ctypes.c_int
+    # A reader without delete sharing (--status, an antivirus scan) blocks the move for a moment.
+    for attempt in range(40):
+        if replace(str(temporary), str(path), 0x1 | 0x8):  # REPLACE_EXISTING | WRITE_THROUGH
+            return
+        code = ctypes.get_last_error()
+        if code not in (5, 32) or attempt == 39:  # ACCESS_DENIED, SHARING_VIOLATION
+            raise ctypes.WinError(code)
+        time.sleep(0.05)
+
+
 def atomic_write(path, raw):
     require(not path.is_symlink(), "Refusing a linked runtime file")
     temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     exclusive_write(temporary, raw)
-    if os.name == "nt":
-        import ctypes
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        replace = kernel.MoveFileExW
-        replace.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
-        replace.restype = ctypes.c_int
-        # A reader without delete sharing (--status, an antivirus scan) blocks the replacement for a moment.
-        for attempt in range(40):
-            if replace(str(temporary), str(path), 0x1 | 0x8):  # REPLACE_EXISTING | WRITE_THROUGH
-                break
-            code = ctypes.get_last_error()
-            if code not in (5, 32) or attempt == 39:  # ACCESS_DENIED, SHARING_VIOLATION
-                raise ctypes.WinError(code)
-            time.sleep(0.05)
-    else:
-        os.replace(temporary, path)
+    replace_file(temporary, path)
     sync_directory(path.parent)
 
 
@@ -331,34 +335,13 @@ class Store:
             atomic_write(self.journal_path, raw)
 
     def withdraw(self, journal, *, created):
-        """Undo this claim after a refusal that came before any POST; receipts of the reads stay."""
-        require(not created or not journal["effects"], "A journal with a side effect cannot be withdrawn", uncertain=True)
+        """Undo this claim after a refusal that sent nothing; receipts of the reads stay."""
         if created:
             refused = self.directory / f"journal.refused-{time.time_ns()}.json"
             atomic_write(self.journal_path, canonical(journal))
-            os.replace(self.journal_path, refused)
+            replace_file(self.journal_path, refused)
             self.journal_path = refused
         self.release()
-
-    def unresolved_siblings(self, graphs):
-        """Plan folders holding a create or start of one of these exact graphs whose outcome is unknown."""
-        found = []
-        for directory in sorted(self.directory.parent.iterdir()):
-            path = directory / "journal.json"
-            if directory == self.directory or not path.is_file():
-                continue
-            journal = read_json(path, MAX_JOURNAL_BYTES)
-            try:
-                sent = {effect["chunk_id"] for effect in journal["effects"]}
-                open_run = (directory / "run.lock").exists()
-                for chunk, row in zip(journal["plan"]["chunks"], journal["chunks"], strict=True):
-                    unknown = row["generation_state"] == "uncertain" or open_run and row["generation_state"] != "completed"
-                    if chunk["id"] in sent and unknown and graphs & set(chunk["expected_graph_sha256"]):
-                        found.append(directory.name)
-                        break
-            except (KeyError, TypeError, ValueError) as exc:
-                raise RunError("Another plan's journal is malformed; inspect it first: " + str(path), uncertain=True) from exc
-        return found
 
     def capacity(self):
         require(self.receipts < MAX_RECEIPTS and self.evidence_bytes + MAX_RESPONSE_BYTES + 65536 <= MAX_EVIDENCE_BYTES,
@@ -631,18 +614,32 @@ class Runner:
             self.journal["pinned_backend"] = selected
             self.save()
 
-    def admit(self):
-        """Everything that can refuse this plan before its first POST; reads only."""
-        graphs = {graph for chunk in self.plan["chunks"] for graph in chunk["expected_graph_sha256"]}
-        siblings = self.store.unresolved_siblings(graphs)
-        require(not siblings, "Another plan already sent one of these exact pictures and its outcome is unknown. "
-                "Inspect it with --status and do not repeat it: " + ", ".join(siblings))
-        self.preflight()
-
     def list_projects(self):
         projects, receipt = self.api.request("GET", "/api/production")
         require(isinstance(projects, list) and len(projects) <= 10000 and all(isinstance(p, dict) for p in projects), "Malformed or oversized project listing", uncertain=True)
         return projects, receipt
+
+    def require_unrepeated(self, chunk, projects):
+        """Studio itself is the shared record: every plan and checkout on this PC creates its projects there.
+
+        Checked after this plan's own create and before its start, so of two plans racing with one picture
+        at least one sees the other. A settled result may be repeated; so may a plan that never started and was put away.
+        """
+        own = {row["project_id"] for row in self.journal["chunks"]}
+        recipe, seeds = chunk["payload"]["recipe"], {variant["controls"]["seed"] for variant in chunk["payload"]["variants"]}
+        for project in projects:
+            if project.get("id") in own or project.get("kind") != "comparison" or not isinstance(project.get("recipe"), dict):
+                continue
+            if {key: value for key, value in project["recipe"].items() if key != "batch_count"} != recipe:
+                continue
+            state, variants = project.get("state"), project.get("variants")
+            status = state.get("status") if isinstance(state, dict) else None
+            if status in SUCCESS | {"failed", "cancelled"} or status == "planned" and project.get("put_away") is True:
+                continue
+            others = {(variant.get("controls") or {}).get("seed") for variant in variants or [] if isinstance(variant, dict)}
+            require(others and not seeds & others,
+                    f"Another Studio project holds this exact picture and it is {status}: {project.get('name')}. "
+                    "Inspect it in Compare & review; it is not sent again. Only a plan that never started can be put away there.")
 
     def effect(self, kind, row, path, payload):
         require(not any(effect.get("kind") == kind and effect.get("chunk_id") == row["id"] for effect in self.journal["effects"]),
@@ -683,6 +680,7 @@ class Runner:
             existing, _receipt = self.list_projects()
             matches = [project for project in existing if project.get("name") == chunk["name"]]
             require(not matches, "An existing project has this unique chunk name. Inspect it with --status; never automatically adopt or recreate it.", uncertain=True)
+            self.require_unrepeated(chunk, existing)
             row["state"] = "create_intent"
             value = self.effect("create", row, "/api/production", chunk["payload"])
             validate_project(value, chunk, self.journal["pinned_backend"], full=False)
@@ -704,6 +702,7 @@ class Runner:
         for chunk, row in zip(self.plan["chunks"], self.journal["chunks"]):
             self.preflight()
             require(self.observe(row, chunk) == "planned", "Prepared project changed or was started elsewhere", uncertain=True)
+            self.require_unrepeated(chunk, self.list_projects()[0])
             if self.deadline is not None:
                 require(self.deadline - time.monotonic() >= chunk["payload"]["max_seconds"],
                         "Remaining campaign time cannot admit this chunk's reviewed time allowance")
@@ -784,7 +783,8 @@ class Runner:
         if self.store.lock_path.exists():
             raise RunError("Run lock already exists. Use --status; never delete/reclaim it to repeat this journal.", uncertain=True)
         self.store.acquire(self.plan["plan_id"])
-        read_only = created = admitting = False
+        read_only = created = False
+        sent = None  # side effects on record when this run took over the journal
         try:
             # A contender may have finished between the initial existence check and
             # acquiring this lock. Never write from a snapshot loaded before ownership.
@@ -796,10 +796,7 @@ class Runner:
             else:
                 self.initial()
                 created = True
-            if not read_only:
-                admitting = True
-                self.admit()
-                admitting = False
+            sent = len(self.journal["effects"])
             if created:
                 self.prepare()
             if mode == "start" and not read_only:
@@ -808,8 +805,8 @@ class Runner:
         except BaseException as exc:
             if self.journal is not None:
                 uncertain = isinstance(exc, (KeyboardInterrupt, SystemExit)) or not isinstance(exc, RunError) or exc.uncertain
-                if admitting:
-                    # Nothing was sent: the same plan may run once the reason is gone. A failed withdrawal keeps the lock.
+                if sent is not None and len(self.journal["effects"]) == sent:
+                    # This run sent nothing: the same plan may run once the reason is gone. A failed withdrawal keeps the lock.
                     if created:
                         self.journal.update(state="refused", error=(str(exc) or type(exc).__name__)[:1000])
                     self.store.withdraw(self.journal, created=created)
