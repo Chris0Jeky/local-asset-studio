@@ -30,7 +30,7 @@ class MakeGoalRequestTests(unittest.TestCase):
         catalog = json.loads((base.ROOT / 'presets/catalog.json').read_text(encoding='utf-8'))['presets']
         local = json.loads((root / 'presets/catalog.json').read_text(encoding='utf-8'))
         for preset in catalog:
-            if preset['id'] in ('restyle-klein-picture', 'combine-klein-9b-copypose', 'combine-klein-9b-depth', 'flux-edit', 'wan22-i2v', 'trellis-auto-cutout'):
+            if preset['id'] in ('restyle-klein-picture', 'combine-klein-9b-copypose', 'combine-klein-9b-depth', 'flux-edit', 'character-sheet-klein-9b', 'wan22-i2v', 'trellis-auto-cutout'):
                 (root / preset['graph']).parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(base.ROOT / preset['graph'], root / preset['graph'])
                 local['presets'].append(preset)
         (root / 'presets/catalog.json').write_text(json.dumps(local), encoding='utf-8')
@@ -82,6 +82,15 @@ class MakeGoalRequestTests(unittest.TestCase):
                               [dict(board_record(pose, pose['parent_asset']), role='pose')], parents=[self.asset, pose['parent_asset']])
         self.assertFalse(result['submitted'])
         self.assertEqual((result['workflow']['14']['inputs']['image'], result['workflow']['20']['inputs']['image']), (pose['file'], self.file))
+
+    def test_character_sheet_is_an_edit_claim_carrying_the_recipes_own_sentence(self):
+        preset = self.studio.preset('character-sheet-klein-9b')
+        sentence = json.loads((base.ROOT / preset['graph']).read_text(encoding='utf-8'))['4']['inputs']['text']
+        self.assertEqual(preset['continuation_prompt'], sentence); self.assertEqual(preset['continuation_capability']['operation'], 'instruction-edit')
+        result = self.preview('character-sheet-klein-9b', 'edit', {'reference': self.file, 'positive': sentence, 'seed': 7, 'width': 1536, 'height': 1024})
+        self.assertFalse(result['submitted']); self.assertEqual(result['workflow']['14']['inputs']['image'], self.file); self.assertEqual(result['workflow']['4']['inputs']['text'], sentence)
+        # The server stays as strict as it was: a sheet is not a combine route, so Make passes `edit` for this one mode.
+        with self.assertRaises(ValueError): self.preview('character-sheet-klein-9b', 'combine', {'reference': self.file, 'positive': sentence, 'seed': 7})
 
     def test_edit_animate_and_mesh_take_the_source_on_reference(self):
         preset = self.studio.preset('flux-edit')

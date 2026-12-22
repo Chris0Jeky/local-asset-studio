@@ -951,8 +951,6 @@
   // A recipe's bracketed fills become plain fields named by what they mean; a recipe example that names a person is never shown.
   // The pose example is the wording lab round 3 tested on Copy Pose (PR #1481): hands, prop and camera in a few words.
   const FILL={who:['Who is in the character picture','a girl with short black hair'],clothes:['What they wear, with colours','a black jacket and a red scarf'],pose:['The pose, in a few words','holding one bamboo flute with both hands at chest height, front view, medium shot'],outfit:['The clothes in the pose picture, with colours','a long blue coat and brown boots']};
-  // Front, side and back is a Character in a new pose mode with no pose: the sheet recipe is an instruction edit on the server, so its claim says `edit`.
-  const SHEET='character-sheet-klein-9b',POSE_MODES=['picture','figure','sheet'],sheeting=g=>g.intent==='combine'&&state.poseMode==='sheet';
   const CLIP={'quick-diagnostic':'Short','balanced':'Longer'},CLIP_FPS=24;  // wan22-i2v writes MP4 at 24 fps (its stages)
   const ready=()=>typeof catalog!=='undefined'&&!!catalog&&!!SC();
   const runnable=p=>!!p&&!p.runtime_block&&!missingFor(p).length;
@@ -974,6 +972,8 @@
   // kept pose, face and finish 2/2; Replace character put the face into the pose picture's scene 2/2 as designed. Depth lost identity,
   // so it is an explicit choice with a warning (owner, 16 Oct); plain 9B stays hidden. Neither is an automatic Copy Pose fallback.
   const POSE_ROUTE={copy:'combine-klein-9b-copypose',scene:'combine-klein-9b-replace',depth:'combine-klein-9b-depth'},POSE_OFF=['combine-klein-9b-depth','combine-klein-9b'];
+  // Front, side and back is a Character in a new pose mode with no pose: the sheet recipe is an instruction edit on the server, so its claim says `edit`.
+  const SHEET='character-sheet-klein-9b',POSE_MODES=['picture','figure','sheet'],sheeting=g=>g.intent==='combine'&&state.poseMode==='sheet';
   const notReady=p=>!p?'is not in the recipe library':p.runtime_block?'cannot run here ('+p.runtime_block.replace(/[\s.]+$/,'')+')':'needs '+missingFor(p).length+' model file'+(missingFor(p).length>1?'s':'')+' first (open Models & setup)';
   function goalBlocker(g,p){
     if(draftProblem)return draftProblem;
