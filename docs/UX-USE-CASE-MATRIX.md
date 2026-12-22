@@ -326,6 +326,15 @@ generation submissions and zero page errors. Fixture HTTP request threads logged
 routes during the sweep; the journey results above are browser-observed outcomes, not a claim that
 those fixture routes are error-free. The historical tables below retain their original measurements.
 
+## Make: character sheet, 22 December 2026
+
+*Front, side and back* is the third Pose mode of *Character in a new pose*; the preset `character-sheet-klein-9b` was only a catalog recipe before.
+
+| Journey | Before | After | Proof |
+| --- | --- | --- | --- |
+| A saved character's front, side and back sheet | not in Make (Full editor: find the recipe, attach the picture, write the sentence, Generate) | 3 clicks, no words typed (goal, Front, side and back, Generate; the picture is already chosen) | `make_goals_browser.py` sheet segment: one POST, claim intent `edit`, parent asset recorded; at 1280 and 390 px the three modes fit and the page does not scroll sideways |
+| New pose from a finished result | the character's words come back empty | who and clothes of that run come back, nothing sent | `make_goals_browser.py` |
+
 ## Make: import a picture where you pick it (pass 2), 19 October 2026
 
 A brand-new user's first picture goal (*Change a picture*, *Fix or upscale*, *Restyle*, *New pose*, *Animate*, *Picture to 3D*) opened an empty grid

@@ -7,6 +7,13 @@ HUMAN_TODO items stay open until the owner speaks, and link here when an agent v
 
 Newest first. Tick a line when you have reviewed it; write "reverse" next to it to have an agent undo it.
 
+## 2026-12-22: Character sheet in Make, and New pose keeps the words
+
+An agent judgement, not an owner answer. The owner said "Sheets good" (HUMAN_TODO `character-sheet-art-1101`), but the sheet recipe was reachable only as a catalog recipe.
+
+- [ ] **Front, side and back is a third Pose mode of Character in a new pose** (not a new goal tile: the goal row already holds 11 chips). It routes to `character-sheet-klein-9b`, shows no who, clothes or pose fields, and sends the recipe's own sentence, now stored as that preset's `continuation_prompt`. The server still sees an instruction edit (claim intent `edit`), so no server check changed. The sheet is excluded from the Change a picture route so a missing flux-edit never falls back to it. Reverse: remove the `sheet` mode and `SHEET` in `app/static/make.js` and the preset's `continuation_prompt`.
+- [ ] **New pose on a finished result puts back the run's who and clothes** when that picture has no remembered words of its own. The chosen picture is still the result, never the canon, and fields already typed are kept. Reverse: delete the `run.fills` line in the `[data-make-from]` handler.
+
 ## 2026-11-02: Kromoss + DMD2 + Mikko in Make
 
 The owner chose "Yes, make the look" after Versus contest 2 (Kromoss vs MOSS) put Kromoss in every top place and DMD2+Mikko beat no adapter (98%); recorded in PR #1926. The recipe is read from the winners' PNG metadata, not chosen here; the placement and wording below are agent judgements.

@@ -815,6 +815,67 @@ def run(shots):
         page.locator('[data-make-change]').click()   # back on the gallery, the Main library looks now offer the way back
         assert page.locator('.make-env-banner [data-make-switch="primary"]').count() == 1 and page.locator('.make-looks [data-make-switch]').count() == 0, 'the way back is the one banner too'
         page.locator('[data-make-keep-look]').click(); BACKEND[0] = 'primary'
+        # Front, side and back (character sheet): a third pose mode of Character in a new pose. The recipe is an instruction edit on the server,
+        # so the claim says `edit`; the words are the recipe's own sentence; no pose, who or clothes. First part B: New pose on a finished result
+        # keeps the words of the run behind it (the picture itself has none remembered).
+        SENTENCE = 'Convert the character in the image to a Character Sheet showing front, side and back full body views'
+        page.evaluate('refreshBackends()'); page.wait_for_function('backendActive==="primary"&&!catalog.presets.find(p=>p.id==="character-sheet-klein-9b").runtime_block')  # the MOSS section above left the page on that environment
+        page.locator('[data-make-goal="combine"]').click(); page.wait_for_selector('#makePoseSlot'); page.locator('label:has([data-make-pose-mode="picture"])').click()
+        if page.locator('[data-make-pose-pick="asset-2"]').count(): page.locator('[data-make-pose-pick="asset-2"]').click()
+        for key, words in (('who', 'the harbour guard, a tall woman'), ('clothes', 'a grey wool coat'), ('pose', 'arms crossed')):
+            if page.locator('#makeF-' + key).count(): page.locator('#makeF-' + key).fill(words)
+        pose_run = generate(); pose_id = list(JOBS)[-1]; page.wait_for_selector('[data-run="%s"] [data-make-from="combine"][data-asset="asset-0"]' % pose_id, state='attached', timeout=8000)
+        page.evaluate('()=>{for(const s of [localStorage,sessionStorage])for(const k of Object.keys(s))if(k.includes("studio-fills:"))s.removeItem(k)}')
+        before = len(jobs()); page.locator('[data-run="%s"] [data-more="asset-0"] summary' % pose_id).click()
+        page.locator('[data-run="%s"] [data-make-from="combine"][data-asset="asset-0"]' % pose_id).click(); page.wait_for_function('document.querySelector("#makeStatus").textContent.includes("your picture is chosen")')
+        assert (page.input_value('#makeF-who'), page.input_value('#makeF-clothes')) == ('the harbour guard, a tall woman', 'a grey wool coat'), 'New pose keeps the run\'s words (part B)'
+        assert 'canon picture' not in page.locator('#makePoseSlot').evaluate('e=>e.previousElementSibling.textContent') and len(jobs()) == before, 'the picture is the result, not the canon; nothing is sent'
+        page.locator('#makeF-who').fill('typed words stay'); page.locator('[data-run="%s"] [data-more="asset-0"] summary' % pose_id).click(); page.locator('[data-run="%s"] [data-make-from="combine"][data-asset="asset-0"]' % pose_id).click(); page.wait_for_timeout(300)
+        assert page.input_value('#makeF-who') == 'typed words stay', 'the run\'s words never overwrite what is already typed'
+        page.locator('#makeF-who').fill('')
+        page.locator('[data-make-goal="combine"]').click(); page.wait_for_selector('#makePoseSlot'); assert page.locator('[data-make-pose-mode]').count() == 3 and not page.is_checked('#makePoseMode-sheet')
+        page.locator('label:has([data-make-pose-mode="sheet"])').click(); assert page.is_checked('#makePoseMode-sheet')
+        text = page.locator('#makeComposer').inner_text()
+        assert 'Draws your character from the front, the side and the back on a white ground. No pose is needed. Eye colour and proportions can drift, so compare it with the picture.' in text and '[' not in text, text
+        assert not page.locator('#makeF-who,#makeF-clothes,#makeF-pose,#makeF-outfit,[data-make-pose-route],[data-make-pose-pick],[data-make-figure]').count(), 'no who, clothes, pose or route in this mode'
+        assert page.locator('#makeComposer details.make-about').text_content().startswith('What this usesCharacter sheet')
+        assert not page.locator('#makeGenerate').is_disabled() and page.locator('#makeWhy').inner_text() == '' and len(jobs()) == before, 'nothing is asked for beyond the picture; nothing is sent before Generate'
+        page.wait_for_function('document.querySelector("#makeEstimate").textContent.length>0')
+        for width, height in ((1280, 900), (390, 844)):
+            page.set_viewport_size({'width': width, 'height': height}); page.wait_for_timeout(200)
+            page.evaluate('(width390)=>window.scrollTo(0,document.querySelector(width390?"#makePoseSlot":"#makeComposer").getBoundingClientRect().top+scrollY-140)', width == 390); page.wait_for_timeout(150)
+            assert page.evaluate('document.documentElement.scrollWidth<=document.documentElement.clientWidth'), 'no sideways scroll at %d' % width
+            assert page.evaluate('()=>[...document.querySelectorAll("#makeComposer .make-seg label")].every(e=>e.getBoundingClientRect().right<=document.documentElement.clientWidth+0.5&&e.scrollWidth<=e.clientWidth+1)'), 'the three mode buttons fit at %d' % width
+            evidence_screenshot(page, path=str(shots / ('make-sheet-%d.png' % width)))
+        page.set_viewport_size({'width': 1440, 'height': 900}); page.wait_for_timeout(150)
+        sheet = generate(); assert len(sheet) == 1 and len(jobs()) == before + 1, 'one single POST on Generate'
+        job = sheet[0]; sheet_id = list(JOBS)[-1]
+        assert job['preset_id'] == 'character-sheet-klein-9b' and job['continuation']['intent'] == 'edit' and job['controls']['positive'] == SENTENCE, job
+        assert job['controls']['reference'] == job['continuation']['reference_file'] and 'last_reference' not in job['controls'] and job['references'] == [], job
+        assert job['parent_assets'] == [job['continuation']['source_asset_id']] and job['batch_count'] == 1 and job['label'] == 'Make · Character in a new pose', job
+        page.wait_for_selector('[data-run="%s"]' % sheet_id); assert 'Character sheet' in page.locator('[data-run="%s"] header' % sheet_id).inner_text()
+        # Edit and re-run brings the mode back and sends nothing; a stored run with an unknown mode keeps the current one.
+        page.locator('label:has([data-make-pose-mode="picture"])').click(); assert not page.is_checked('#makePoseMode-sheet')
+        page.locator('[data-make-redo="%s"]' % sheet_id).click(); page.wait_for_selector('#makeSheetHint')
+        assert page.is_checked('#makePoseMode-sheet') and len(jobs()) == before + 1 and 'answers are back' in page.locator('#makeStatus').inner_text()
+        assert page.evaluate('(id)=>{const r=JSON.parse(localStorage.getItem("studio.make")).runs.find(r=>r.id===id).redo;return [r.poseMode,r.pose]}', sheet_id) == ['sheet', None], 'an unused pose picture is not kept with a sheet, so binning it cannot block the run'
+        assert page.evaluate('()=>Object.keys(sessionStorage).filter(k=>k.startsWith("studio.make.picture-draft")).map(k=>JSON.parse(sessionStorage.getItem(k))).filter(d=>d.poseMode==="sheet").every(d=>d.pose===null)'), 'nor with its draft'
+        assert not page.locator('#makeComposer [data-make-pose-mode="bogus"]').count()
+        page.evaluate('()=>{const b=document.querySelector("#makePoseMode-picture");b.dataset.makePoseMode="bogus";b.click()}'); assert page.is_checked('#makePoseMode-sheet') or page.locator('#makeSheetHint').count() == 1, 'an unknown mode from the page is refused'
+        page.evaluate('()=>{const b=document.querySelector("#makePoseMode-picture");b.dataset.makePoseMode="picture"}')
+        # A reload restores the unsent mode from the tab's draft; a tampered draft or run falls back to the picture mode.
+        page.reload(); page.wait_for_selector('#makeComposer,#makePictures'); page.wait_for_function('document.querySelector("#makeComposer")||document.querySelector("[data-make-pick]")')
+        page.wait_for_selector('#makeSheetHint'); assert page.is_checked('#makePoseMode-sheet') and len(jobs()) == before + 1, 'the mode survives a draft reload; nothing is sent'
+        page.evaluate('()=>{for(const k of Object.keys(sessionStorage))if(k.startsWith("studio.make.picture-draft")){const d=JSON.parse(sessionStorage.getItem(k));d.poseMode="bogus";sessionStorage.setItem(k,JSON.stringify(d))}}')
+        page.reload(); page.wait_for_selector('#makePoseSlot'); page.wait_for_selector('#makePoseMode-picture'); assert page.is_checked('#makePoseMode-picture') and not page.locator('#makeSheetHint').count(), 'an unknown stored mode is refused'
+        page.evaluate('(id)=>{const s=JSON.parse(localStorage.getItem("studio.make"));s.runs.find(r=>r.id===id).redo.poseMode="bogus";localStorage.setItem("studio.make",JSON.stringify(s))}', sheet_id)
+        page.reload(); page.wait_for_selector('[data-make-redo="%s"]' % sheet_id); page.locator('[data-make-redo="%s"]' % sheet_id).click(); page.wait_for_selector('#makePoseSlot'); page.wait_for_function('document.querySelector("#makeStatus").textContent.includes("answers are back")')
+        assert page.is_checked('#makePoseMode-picture') and len(jobs()) == before + 1, 'a tampered run does not set the mode'
+        page.locator('label:has([data-make-pose-mode="sheet"])').click(); page.locator('[data-make-redo="%s"]' % sheet_id).click(); page.wait_for_function('document.querySelector("#makePoseMode-picture").checked')
+        # Change a picture still picks the edit recipe, not the sheet.
+        page.locator('[data-make-goal="edit"]').click(); page.wait_for_selector('#makeF-change'); page.locator('#makeF-change').fill('a red scarf'); assert generate()[0]['preset_id'] == 'flux-edit'
+        clicks['character-sheet'] = 3  # goal, Front side and back, Generate (no words typed)
+
         history = browser.new_page(); history.on('pageerror', lambda e: errors.append(str(e)))
         def read_run(route):
             id = route.request.url.rsplit('/', 1)[-1]; reads.append(id); route.fulfill(json=records[id])

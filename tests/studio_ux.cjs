@@ -402,4 +402,16 @@ test('Make depth is explicit, Copy Pose remains default, missing choices fall ba
   context.state.poseRoute='scene';assert.equal(route(),ids[4],'missing Replace still uses the existing fallback');
   context.list=context.list.filter(p=>p.id!==ids[4]);assert.equal(route(),undefined,'plain 9B stays hidden');
 });
+test('Make character sheet is a Character in a new pose mode and never the default for Change a picture',()=>{
+  const make=fs.readFileSync(path.join(__dirname,'../app/static/make.js'),'utf8');
+  const cap=operation=>({operation,requires_mask:false}),sheet={id:'character-sheet-klein-9b',continuation_capability:cap('instruction-edit')},edit={id:'flux-edit',continuation_capability:cap('instruction-edit')},copy={id:'combine-klein-9b-copypose',continuation_capability:cap('combine')};
+  const context={state:{poseMode:'picture',poseRoute:'copy'},ready:()=>true,presets:()=>context.list,runnable:p=>!!p&&!p.runtime_block,SC:()=>({combineKind:()=> 'picture',destinations:intent=>context.list.filter(p=>intent==='combine'?p===copy:p!==copy)})};
+  context.list=[sheet,edit,copy];
+  vm.runInNewContext(make.slice(make.indexOf('  function goalRoute('),make.indexOf('  // Character in a new pose from a picture'))+make.slice(make.indexOf('  const POSE_ROUTE='),make.indexOf('  const notReady=')),context);
+  assert.equal(context.goalRoute({intent:'combine'}).id,copy.id);
+  context.state.poseMode='sheet';assert.equal(context.goalRoute({intent:'combine'}).id,sheet.id,'the sheet mode routes to the sheet recipe');
+  assert.equal(context.goalRoute({intent:'edit'}).id,edit.id,'Change a picture still picks the edit recipe');
+  context.list=[sheet,copy];context.state.poseMode='picture';assert.equal(context.goalRoute({intent:'edit'}),null,'the sheet is never the fallback for Change a picture');
+  context.list=[edit,copy];context.state.poseMode='sheet';assert.equal(context.goalRoute({intent:'combine'}),null,'a missing sheet recipe is no route');
+});
 console.log(count+' Studio UX policy checks passed.');
