@@ -7522,6 +7522,7 @@
       ],
       "source": "https://huggingface.co/Alissonerdx/CharacterSheet",
       "description": "One picture of a character becomes a front, side and back full-body sheet on a white ground. Uses the TripleView LoRA on FLUX.2 Klein 9B.",
+      "continuation_prompt": "Convert the character in the image to a Character Sheet showing front, side and back full body views",
       "lora": ["40", "strength_model"],
       "lora_name": ["40", "lora_name"]
     },

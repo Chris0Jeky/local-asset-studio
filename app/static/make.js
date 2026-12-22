@@ -951,6 +951,8 @@
   // A recipe's bracketed fills become plain fields named by what they mean; a recipe example that names a person is never shown.
   // The pose example is the wording lab round 3 tested on Copy Pose (PR #1481): hands, prop and camera in a few words.
   const FILL={who:['Who is in the character picture','a girl with short black hair'],clothes:['What they wear, with colours','a black jacket and a red scarf'],pose:['The pose, in a few words','holding one bamboo flute with both hands at chest height, front view, medium shot'],outfit:['The clothes in the pose picture, with colours','a long blue coat and brown boots']};
+  // Front, side and back is a Character in a new pose mode with no pose: the sheet recipe is an instruction edit on the server, so its claim says `edit`.
+  const SHEET='character-sheet-klein-9b',POSE_MODES=['picture','figure','sheet'],sheeting=g=>g.intent==='combine'&&state.poseMode==='sheet';
   const CLIP={'quick-diagnostic':'Short','balanced':'Longer'},CLIP_FPS=24;  // wan22-i2v writes MP4 at 24 fps (its stages)
   const ready=()=>typeof catalog!=='undefined'&&!!catalog&&!!SC();
   const runnable=p=>!!p&&!p.runtime_block&&!missingFor(p).length;
@@ -960,7 +962,8 @@
   function goalRoute(g){
     if(!ready()||g.intent==='repair')return null;
     const list=SC().destinations(g.intent,presets(),null).filter(p=>!p.continuation_capability.requires_mask),first=f=>{const fit=list.filter(f);return fit.find(runnable)||fit[0]||null;};
-    if(g.intent==='edit')return first(p=>p.continuation_capability.operation==='instruction-edit'&&!p.reference_slots?.length);
+    if(sheeting(g))return SC().destinations('edit',presets(),null).find(p=>p.id===SHEET&&!p.continuation_capability.requires_mask)||null;
+    if(g.intent==='edit')return first(p=>p.continuation_capability.operation==='instruction-edit'&&!p.reference_slots?.length&&p.id!==SHEET);
     if(g.intent==='restyle'){const words=state.styleWords||!lookPictures().length;return first(p=>p.id===(words?'restyle-klein':'restyle-klein-picture'))||first(p=>!!p.reference_slots?.length!==words);}
     if(g.intent==='combine'){if(state.poseMode==='figure')return first(p=>SC().combineKind(p)==='skeleton');
       const chosen=state.poseRoute!=='copy'&&list.find(p=>p.id===POSE_ROUTE[state.poseRoute]);if(chosen)return chosen;
@@ -998,7 +1001,7 @@
   }
   function goalMissing(g,p,form){
     const value=k=>String(form[k]||'').trim();
-    if(g.intent==='combine'&&!(state.poseMode==='figure'?state.pose?.figure:state.pose?.asset))return['makePoseSlot','Choose the pose first: a picture of it, or a drawn figure.'];
+    if(g.intent==='combine'&&!sheeting(g)&&!(state.poseMode==='figure'?state.pose?.figure:state.pose?.asset))return['makePoseSlot','Choose the pose first: a picture of it, or a drawn figure.'];
     if(g.intent==='restyle'&&p?.reference_slots?.length&&!lookPictures().some(l=>l.id===state.styleLook))return['makeStyleLooks','Choose the look to redraw it in, or describe the look in words.'];
     if(g.intent==='animate'&&!value('motion'))return['makeF-motion','Say how it should move first.'];
     if(g.intent==='restyle'&&!p?.reference_slots?.length&&!value('look'))return['makeF-look','Describe the new look first.'];
@@ -1116,15 +1119,16 @@
         +'<button type="button" class="make-link" data-make-style-words>Describe the look in words instead</button>'+fields.map(fill).join('')+'<small class="muted">Only how the look picture is drawn is copied, not what it shows. Your picture keeps its character, pose, clothes and layout.</small>';
       else{if(f.look==null&&p)f.look=splitLook(SC().promptFor(p,null)||'')[0];main=field('look','Describe the new look','a soft watercolour illustration with loose ink lines',4,2000)+(lookPictures().length?'<button type="button" class="make-link" data-make-style-pictures>Pick a look by its picture instead</button>':'')+'<small class="muted">Your words carry the look. Your picture keeps its character, pose, clothes and layout.</small>';}}
     else if(g.intent==='combine'){
-      const figure=state.poseMode==='figure',pose=state.pose,figures=(PE()?.PRESETS||[]).filter(x=>x.points),mode=(value,label)=>'<label class="make-check"><input type="radio" name="makePoseMode" id="makePoseMode-'+value+'" data-make-pose-mode="'+value+'"'+(state.poseMode===value?' checked':'')+'> '+label+'</label>';
+      const figure=state.poseMode==='figure',sheet=sheeting(g),pose=state.pose,figures=(PE()?.PRESETS||[]).filter(x=>x.points),mode=(value,label)=>'<label class="make-check"><input type="radio" name="makePoseMode" id="makePoseMode-'+value+'" data-make-pose-mode="'+value+'"'+(state.poseMode===value?' checked':'')+'> '+label+'</label>';
       // Copy Pose by default; Replace character and depth are explicit choices. A fallback says why.
       const all=ready()?SC().destinations('combine',presets(),null):[],copy=all.find(x=>x.id===POSE_ROUTE.copy),route=Object.keys(POSE_ROUTE).find(k=>p?.id===POSE_ROUTE[k])||'copy',scene=route==='scene',depth=route==='depth';
       const opt=(v,label,says)=>'<label class="make-check"><input type="radio" name="makePoseRoute" id="makePoseRoute-'+v+'" data-make-pose-route="'+v+'"'+(route===v?' checked':'')+' aria-describedby="makePoseRouteHint-'+v+'"> '+label+'</label><small class="muted" id="makePoseRouteHint-'+v+'">'+says+'</small>';
-      const routes=(all.some(x=>x.id===POSE_ROUTE.scene||x.id===POSE_ROUTE.depth)?'<fieldset class="make-options make-pose-routes"><legend>What to keep</legend>'+opt('copy','Keep my character as it is','Your character keeps its face, clothes, background and finish; only the body position comes from the pose picture.')+(all.some(x=>x.id===POSE_ROUTE.scene)?opt('scene','Put my character into this picture’s scene','The pose picture keeps its outfit, setting and finish; only your character’s face and hair go in.'):'')+(all.some(x=>x.id===POSE_ROUTE.depth)?opt('depth','Follow the pose picture’s outline (depth)','Follows the outline closely; in lab round 3 it simplified the face and curls, and one result had a blank grey face.'):'')+'</fieldset>':'')
-        +(route==='copy'&&p&&p.id!==POSE_ROUTE.copy?'<small class="make-warn" id="makePoseFallback">'+goalWhy(copy||p,'Copy Pose '+notReady(copy)+', so this uses '+SC().combineEngineLabel(p)+' instead; it may keep the face less well.')+'</small>':'');
+      const routes=sheet?'':(all.some(x=>x.id===POSE_ROUTE.scene||x.id===POSE_ROUTE.depth)?'<fieldset class="make-options make-pose-routes"><legend>What to keep</legend>'+opt('copy','Keep my character as it is','Your character keeps its face, clothes, background and finish; only the body position comes from the pose picture.')+(all.some(x=>x.id===POSE_ROUTE.scene)?opt('scene','Put my character into this picture’s scene','The pose picture keeps its outfit, setting and finish; only your character’s face and hair go in.'):'')+(all.some(x=>x.id===POSE_ROUTE.depth)?opt('depth','Follow the pose picture’s outline (depth)','Follows the outline closely; in lab round 3 it simplified the face and curls, and one result had a blank grey face.'):'')+'</fieldset>':'')
+        +(!sheet&&route==='copy'&&p&&p.id!==POSE_ROUTE.copy?'<small class="make-warn" id="makePoseFallback">'+goalWhy(copy||p,'Copy Pose '+notReady(copy)+', so this uses '+SC().combineEngineLabel(p)+' instead; it may keep the face less well.')+'</small>':'');
       main='<div class="make-slots"><section class="make-slot" aria-labelledby="makeSlotA"><h3 id="makeSlotA">Character picture</h3><img src="'+thumbUrl(a)+'" alt=""><small>'+escape(chosenCharacter()?'Your character '+chosenCharacter().name+' \u00b7 canon picture':pictureLabel(a))+'</small><button type="button" data-make-repick>Change picture</button></section>'
-        +'<section class="make-slot" id="makePoseSlot" tabindex="-1" aria-labelledby="makeSlotB"><h3 id="makeSlotB">Pose</h3><div class="make-seg" role="group" aria-label="Where the pose comes from">'+mode('picture','A picture of the pose')+mode('figure','Draw the pose')+'</div>'
+        +'<section class="make-slot" id="makePoseSlot" tabindex="-1" aria-labelledby="makeSlotB"><h3 id="makeSlotB">Pose</h3><div class="make-seg" role="group" aria-label="Where the pose comes from">'+mode('picture','A picture of the pose')+mode('figure','Draw the pose')+mode('sheet','Front, side and back')+'</div>'
         +(figure?'<div class="make-figures">'+figures.map(x=>'<label class="make-figure"><input type="radio" name="makeFigure" id="makeFigure-'+x.id+'" data-make-figure="'+x.id+'"'+(pose?.figure===x.id?' checked':'')+'>'+figureSvg(x.points,pose?.figure===x.id&&pose.mirror)+'<span>'+escape(x.label)+'</span></label>').join('')+'</div><label class="make-check"><input type="checkbox" id="makeMirror" data-make-mirror'+(pose?.mirror?' checked':'')+(pose?.figure?'':' disabled')+'> Mirror left and right</label><small class="muted">A stick figure carries the pose and nothing else. To move single joints, open the full editor.</small><small class="muted" id="makeFigureHint">Hands and gaze follow the words only weakly. Describe the pose simply, and leave out words the figure contradicts, such as crossed legs on the bent figure.</small>'
+          :sheet?'<small class="muted" id="makeSheetHint">Draws your character from the front, the side and the back on a white ground. No pose is needed. Eye colour and proportions can drift, so compare it with the picture.</small>'
           :routes+(pose?.asset&&!state.posePicking?'<img src="'+thumbUrl(pose.asset)+'" alt=""><small>'+escape(pictureLabel(pose.asset))+'</small><button type="button" data-make-pose-change>Change pose picture</button><small class="muted">'+(scene?'Its pose, camera, clothes and background stay; only the person changes.':depth?'Its outline guides the pose; clothing shapes can carry over and your character may change.':'Only the body position is taken from it, not the person, clothes or colours.')+'</small>'
           :pictureFinder('makePosePictures','data-make-pose-pick')))+'</section></div>'+fields.map(fill).join('');}
     else if(g.intent==='animate'){main=field('motion','Motion and camera','she turns her head and smiles; the camera slowly moves closer',3)+'<small class="muted">Say what moves and how the camera moves. A description of the picture alone gives a still clip.</small>';
@@ -1167,7 +1171,7 @@
     if(!picked||typeof r.pose?.asset==='string'&&!posed||!usePrivacy(picked)||posed&&!usePrivacy(posed))return false;   // privacy checked for both before any state write
     state.goal=g.id;state.compare=false;state.character=null;if(choosePicture(r.pick,picked)===false)return false;
     state.form=Object.fromEntries(Object.entries(r.form&&typeof r.form==='object'?r.form:{}).filter(([,v])=>typeof v==='string'&&v.length<=2000));
-    if(['picture','figure'].includes(r.poseMode))state.poseMode=r.poseMode;if(['copy','scene','depth'].includes(r.poseRoute))state.poseRoute=r.poseRoute;
+    if(POSE_MODES.includes(r.poseMode))state.poseMode=r.poseMode;if(['copy','scene','depth'].includes(r.poseRoute))state.poseRoute=r.poseRoute;
     state.pose=posed?{asset:posed}:PE()?.PRESETS?.some(x=>x.id===r.pose?.figure)?{figure:r.pose.figure,mirror:!!r.pose.mirror}:null;state.posePicking=false;
     if(typeof r.styleLook==='string')state.styleLook=r.styleLook;state.styleWords=!!r.styleWords;if(POLISH[r.fix])state.fix=r.fix;
     remember();render();return true;}
@@ -1185,17 +1189,18 @@
         const sourcePrivacy={...captured,scope:classified(a)},source=await json('/api/assets/'+encodeURIComponent(a.id)+'/context',undefined,sourcePrivacy);if(source?.version!==1||source.asset_id!==a.id)throw Error('This picture’s record could not be verified. Refresh and try again.');
         const board=await goalBoard(g,p,sel,captured),result=await json('/api/assets/reference',{id:a.id},sourcePrivacy);
         if(result?.parent_asset!==a.id||result.sha256!==source.sha256||result.context?.asset_id!==a.id||JSON.stringify(result.context)!==JSON.stringify(source))throw Error('The picture changed while it was being copied. Nothing was sent.');
-        const prepared=SC().initial(result.context,p,g.intent,result.file),controls={[SC().sourceInput(p.continuation_capability)]:result.file,...goalExtras(g,p,result.context,form.clip)};
+        const prepared=SC().initial(result.context,p,sel.poseMode==='sheet'&&g.intent==='combine'?'edit':g.intent,result.file),controls={[SC().sourceInput(p.continuation_capability)]:result.file,...goalExtras(g,p,result.context,form.clip)};
         if(p.positive)controls.positive=goalWords(g,p,prepared.positive,form);
         if(p.negative&&prepared.negative)controls.negative=avoid?prepared.negative+', '+avoid:prepared.negative;   // a chosen character's avoid words ride only where the request already has a negative
         if(p.seed||p.bindings_extra?.seed)controls.seed=crypto.getRandomValues(new Uint32Array(1))[0]%2147483647;
         if(p.positive&&(!controls.positive.trim()||SC().unfilled(p,controls.positive).length))throw Error('Fill in every field, then press Generate again. Nothing was sent.');
-        if(g.intent==='combine')rememberFills(a.id,form,captured.privacy);
+        if(g.intent==='combine'&&sel.poseMode!=='sheet')rememberFills(a.id,form,captured.privacy);
         if(epoch===privacyEpoch)say('Sending to ComfyUI…');
         job=await json('/api/jobs',{preset_id:p.id,continuation:prepared.claim,controls,batch_count:1,parent_assets:[...new Set([a.id,...board.map(r=>r.parent_asset).filter(Boolean)])],references:p.reference_slots?.length?SC().combineReferences(p,board):[],label:'Make · '+g.name},captured);
       }
       job.privacy=job.privacy||captured.privacy;
-      state.runs.unshift({job,look:g.intent==='repair'?polishName(a.id,sel.fix):g.name,lookId:null,goal:g.id,scene:null,title:String(form[{edit:'change',animate:'motion',combine:'who'}[g.intent]]||'').trim()||pictureLabel(a),...(g.intent==='combine'?{fills:{who:String(form.who||'').trim(),clothes:String(form.clothes||'').trim()}}:{}),redo:redoOf(a,form,sel)});remember();
+      const sheet=g.intent==='combine'&&sel.poseMode==='sheet';
+      state.runs.unshift({job,look:g.intent==='repair'?polishName(a.id,sel.fix):sheet?'Character sheet':g.name,lookId:null,goal:g.id,scene:null,title:sheet?'Character sheet':String(form[{edit:'change',animate:'motion',combine:'who'}[g.intent]]||'').trim()||pictureLabel(a),...(g.intent==='combine'&&!sheet?{fills:{who:String(form.who||'').trim(),clothes:String(form.clothes||'').trim()}}:{}),redo:redoOf(a,form,sel)});remember();
       if(epoch===privacyEpoch)say('Started. The result appears in Your pictures as it finishes; you can leave this page.');renderRuns();poll(job.id);if(epoch===privacyEpoch)window.StudioPrivacy?.submitted?.(captured);
       if(typeof refresh==='function')void refresh();
     }catch(error){if(epoch===privacyEpoch)say(error.message);}
@@ -1330,7 +1335,7 @@
     if(t.dataset.makeFix){state.fix=t.dataset.makeFix;redraw('#makeFix-'+state.fix);return;}
     if(t.dataset.makeStyle){state.styleLook=t.dataset.makeStyle;for(const r of view.querySelectorAll('[data-make-style]')){r.removeAttribute('aria-invalid');r.removeAttribute('aria-describedby');}settleMissing();return;}
     if(t.dataset.makePoseRoute){state.poseRoute=t.dataset.makePoseRoute;redraw('#makePoseRoute-'+state.poseRoute);return;}
-    if(t.dataset.makePoseMode){state.poseMode=t.dataset.makePoseMode;state.posePicking=false;redraw('#makePoseMode-'+state.poseMode);return;}
+    if(t.dataset.makePoseMode){if(!POSE_MODES.includes(t.dataset.makePoseMode))return;state.poseMode=t.dataset.makePoseMode;state.posePicking=false;redraw('#makePoseMode-'+state.poseMode);return;}
     // A new figure is a new pose: its words replace the pose answer (Create clears it the same way, #492); edit them freely.
     if(t.dataset.makeFigure){const fig=PE().PRESETS.find(x=>x.id===t.dataset.makeFigure);state.pose={figure:fig.id,mirror:!!state.pose?.mirror};state.form.pose=fig.label.toLowerCase();redraw('#makeFigure-'+fig.id);return;}
     if('makeMirror' in t.dataset&&state.pose?.figure){state.pose.mirror=t.checked;redraw('#makeMirror');}});
@@ -1374,7 +1379,7 @@
     // A result's next step opens that picture goal here with the picture already chosen.
     const pickNext=e.target.closest('[data-make-select]');if(pickNext){state.selected[pickNext.dataset.runId]=pickNext.dataset.makeSelect;renderRuns();q('.make-selected [data-make-select="'+CSS.escape(pickNext.dataset.makeSelect)+'"]')?.closest('figure')?.querySelector('.make-next button:not(:disabled),.make-next summary')?.focus();return;}
     const from=e.target.closest('[data-make-from]');if(from){const next=GOALS.find(x=>x.intent===from.dataset.makeFrom),run=state.runs.find(r=>(r.job.outputs||[]).some(o=>o.asset_id===from.dataset.asset));if(!next||!usePrivacy({privacy:runPrivacy(run||{})}))return;
-      void needAsset(from.dataset.asset,runPrivacy(run||{})).then(a=>{if(!a||choosePicture(from.dataset.asset,a)===false)return;state.goal=next.id;state.compare=false;state.character=null;remember();render();
+      void needAsset(from.dataset.asset,runPrivacy(run||{})).then(a=>{if(!a||choosePicture(from.dataset.asset,a)===false)return;if(next.intent==='combine'&&run?.fills)for(const k of['who','clothes'])if(run.fills[k]&&!state.form[k])state.form[k]=run.fills[k];state.goal=next.id;state.compare=false;state.character=null;remember();render();
         say(next.name+': your picture is chosen. Fill in what is asked, then press Generate.');(q('#makeComposer textarea,#makeComposer input')||q('#makeGenerate'))?.focus();});return;}
     if(e.target.closest('[data-make-change]')){state.picking=true;renderLooks();q('.make-look.active [data-make-look]')?.focus();return;}
     if(e.target.closest('[data-make-keep-look]')){state.picking=false;renderLooks();focusScene();return;}
@@ -1471,7 +1476,7 @@
   }
   function applyDraft(d){
     state.goal=d.goal;state.look=safeId(d.look);state.pick=draftAsset(d.source);state.form={...d.form};state.character=null;state.repicking=false;state.posePicking=false;
-    state.poseMode=d.poseMode==='figure'?'figure':'picture';state.poseRoute=['copy','scene','depth'].includes(d.poseRoute)?d.poseRoute:'copy';
+    state.poseMode=POSE_MODES.includes(d.poseMode)?d.poseMode:'picture';state.poseRoute=['copy','scene','depth'].includes(d.poseRoute)?d.poseRoute:'copy';
     state.pose=d.pose?.asset?{asset:draftAsset(d.pose.asset)}:PE()?.PRESETS?.some(p=>p.id===d.pose?.figure)?{figure:d.pose.figure,mirror:!!d.pose.mirror}:null;
     state.styleLook=safeId(d.styleLook);state.styleWords=!!d.styleWords;state.fix=POLISH[d.fix]?d.fix:'face';
     if(typeof d.scene==='string')writeScene(d.scene.slice(0,1000),d.goal,d.privacy);
