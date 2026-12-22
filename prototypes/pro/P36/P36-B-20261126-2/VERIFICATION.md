@@ -5,6 +5,9 @@ is retained as history; BASELINE_EVIDENCE.json and BASELINE_OUTPUT_HASHES.sha256
 preserve its deterministic 202-test snapshot. Software evidence is implemented.
 No generated character, owner art review or native import is claimed.
 
+
+**Windows, 22 December 2026.** The proof ran on the owner's Windows 11 PC (Python 3.14.3): 304 tests, 2 optional skips, no failures. Ten of the eleven output hashes equal the Linux ones; `evidence.json` differs only in the test count (303 became 304), and the committed copy now records 304. Before the fixes the same command had 80 failures there: the Studio stores media paths with backslashes on Windows, so every real picture was refused, and several SQLite connections stayed open. The figures below are the earlier Linux runs.
+
 ## Exact commands and outcomes
 
 All commands ran in `/workspace/scratch/fa96af8f7cc8/studio` on the Linux sandbox.
@@ -242,7 +245,7 @@ Local delivery inspection found **37 UTF-8/LF text files**, aggregate below **0.
 
 The run's [README](README.md) inventories every source/test/evidence/document deliverable. Publication checks verify all named repository files exist, all added paths are under the two requested run directories, no original base file changed, text is UTF-8/LF, each deliverable is below 300 KB, the aggregate is below 3 MB and no images or binary/model/generated runtime files are added. The GitHub branch is read back through the connector and compared by Git blob identity with local deliverables before ready-for-review handoff.
 
-The [Lumenfold issue addendum](https://github.com/Chris0Jeky/lumenfold/issues/3175#issuecomment-7205798489) was published and read back; issue #3175 remains open for worker/current-authority integration, staged native import, rollback and owner/native acceptance. Four report Markdown copies are in the requested [Drive run folder](https://drive.google.com/drive/folders/1H9obf-Zh9OPR7V4Qst4ds1XZ5tjkGfYh); upload results and subsequent metadata reads confirm their filenames, sizes and parent folder. No repository/source/model archive was put on Drive.
+The [Lumenfold issue addendum](https://github.com/Chris0Jeky/lumenfold/issues/3175#issuecomment-7205798489) was published and read back; issue #3175 remains open for worker/current-authority integration, staged native import, rollback and owner/native acceptance. Four report Markdown copies are in the requested Drive run folder; upload results and subsequent metadata reads confirm their filenames, sizes and parent folder. No repository/source/model archive was put on Drive.
 
 ## What remains unverified
 

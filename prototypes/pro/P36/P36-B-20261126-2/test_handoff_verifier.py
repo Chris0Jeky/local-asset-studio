@@ -289,15 +289,19 @@ class HandoffVerifierTests(unittest.TestCase):
         self.assert_refused(self.verify())
 
     def test_sidecar_link_is_refused(self):
-        path = self.bundle / 'binding.json'; path.unlink(); path.symlink_to(self.original / 'binding.json')
+        path = self.bundle / 'binding.json'; path.unlink()
+        try: path.symlink_to(self.original / 'binding.json')
+        except OSError: self.skipTest('Host cannot create symlinks')
         self.assert_refused(self.verify())
 
     def test_asset_link_and_path_escape_are_refused(self):
         pack = self.read('pack.json'); record = next(iter(pack['files'].values()))
         path = self.bundle / 'assets' / 'packs' / pack['id'] / record['path']
-        path.unlink(); path.symlink_to(self.original / 'assets' / 'packs' / pack['id'] / record['path'])
+        path.unlink()
+        try: path.symlink_to(self.original / 'assets' / 'packs' / pack['id'] / record['path'])
+        except OSError: pass  # no symlink right on this host: the missing file must be refused too
         self.assert_refused(self.verify())
-        path.unlink(); path.write_bytes(b'ignored')
+        path.unlink(missing_ok=True); path.write_bytes(b'ignored')
         record['path'] = '../outside'; self.write('pack.json', pack); self.rehash()
         self.assert_refused(self.verify())
 

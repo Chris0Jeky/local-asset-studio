@@ -67,7 +67,7 @@ admissions **0/9**, zero reissues of the repeated ledger request, and refusal of
 the reproduced licence conflict. Inspect `tests-summary.json`, `tests.log`,
 `environment.json`, `staging-observation.json` and `OUTPUT_HASHES.sha256` in the new
 output. The final discovered prototype test count is recorded by the proof;
-component counts are not additive coverage claims. The continuation has **303 discovered tests**. It adds **4/4 valid actual-index admissions**, **6/6 provenance refusals**, **12/12 changed-preparation refusals**, **23 matched dispatch cases with 10 expected simulated callbacks and 0 extras**, and **13/13 consumer outcomes**. All **11 deterministic output hashes** must match. The prior 202-test record remains in BASELINE_EVIDENCE.json.
+component counts are not additive coverage claims. The continuation has **304 discovered tests**. It adds **4/4 valid actual-index admissions**, **6/6 provenance refusals**, **12/12 changed-preparation refusals**, **23 matched dispatch cases with 10 expected simulated callbacks and 0 extras**, and **13/13 consumer outcomes**. All **11 deterministic output hashes** must match. The prior 202-test record remains in BASELINE_EVIDENCE.json.
 
 The separately run repository regression command was:
 
@@ -170,7 +170,7 @@ after claim, lost response, and changed receipt before reconciliation. Target
 retained claim**, and **1 exact callback for the valid control**. Keep ordinary
 admission/export blocked by unresolved work; carry no generic bypass flag.
 
-Run the current 303-test proof and the repository's two proving commands after
+Run the current 304-test proof and the repository's two proving commands after
 adapting that seam. The measurable adoption change is **0 → 1 existing-worker
 adapter passing this matrix**. The generation budget remains **0** throughout
 that software exercise. The offline lab's 10 simulated callbacks are not real
