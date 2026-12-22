@@ -84,11 +84,17 @@ def _portable_media_path(stored, windows=os.name == 'nt'):
     return stored.replace('\\', '/') if windows and type(stored) is str else stored
 
 
+def tracking_is_open(job):
+    """Studio keeps the disposition after an explicit Resume, so a resumed job may still settle."""
+    disposition = job.get('tracking_disposition')
+    return bool(disposition) and not (type(disposition) is dict and disposition.get('status') == 'resumed')
+
+
 def job_is_settled(job):
     """Only complete known outputs; never grant retry from absence of a prompt."""
     if type(job) is not dict or job.get('status') != 'completed': return False
     if any(key in job for key in ('pending_submission', 'record_error', 'abandonment')): return False
-    if job.get('tracking_disposition'): return False
+    if tracking_is_open(job): return False
     ids, submissions, outputs = (job.get(k) for k in ('prompt_ids', 'submissions', 'outputs'))
     if type(ids) is not list or type(submissions) is not list or type(outputs) is not list or not outputs: return False
     if not all(type(o) is dict for o in outputs): return False
@@ -205,6 +211,7 @@ def capture_authority(experiments, family, binding, *, stages=None):
                 expected = next(a for a in artifacts if a['asset_id'] == binding['concept_asset_id'])
                 if (len(canon) != 1 or canon[0].get('asset_id') != expected['asset_id']
                         or canon[0].get('sha256') != expected['sha256']): block('canon_changed')
+            version = connection.execute('PRAGMA data_version').fetchone()[0]
             jobs_cache = {}
             for stage in p.STAGES:
                 if stage not in selected: continue
@@ -279,6 +286,8 @@ def capture_authority(experiments, family, binding, *, stages=None):
                 if used_jobs != set(item['jobs']): block('job_inventory_changed', stage)
             # The read transaction keeps all authority rows in one consistent SQLite snapshot.
             connection.rollback()
+            # Media and job reads take time; a withdrawal committed meanwhile is invisible to that snapshot.
+            if connection.execute('PRAGMA data_version').fetchone()[0] != version: block('workspace_changed_during_capture')
         finally: connection.close()
     except (sqlite3.Error, ValueError, OSError, KeyError, TypeError) as exc:
         block('authority_unavailable', detail=type(exc).__name__)

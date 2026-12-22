@@ -44,6 +44,16 @@ class CurrentAuthorityTests(unittest.TestCase):
 
     def test_withdrawn_acceptance_blocks_after_prior_green_capture(self):
         self.assertTrue(self.capture()['passed'])
+        original = sa.read_record
+
+        def withdraw_meanwhile(*args):
+            self.edit('UPDATE asset_acceptances SET withdrawn_at=2 WHERE id=?', ('test-concept-front',))
+            return original(*args)
+
+        with patch.object(sa, 'read_record', side_effect=withdraw_meanwhile):
+            self.reject('workspace_changed_during_capture')
+        self.edit('UPDATE asset_acceptances SET withdrawn_at=NULL WHERE id=?', ('test-concept-front',))
+        self.assertTrue(self.capture()['passed'])
         self.edit('UPDATE asset_acceptances SET withdrawn_at=2 WHERE id=?', ('test-concept-front',))
         self.reject('acceptance_withdrawn')
 
@@ -116,7 +126,10 @@ class CurrentAuthorityTests(unittest.TestCase):
         af.set_job(self.c, 'concept', status='uncertain', pending_submission={'index': 0})
         self.reject('job_unresolved')
 
-    def test_completed_label_with_pending_submission_still_blocks(self):
+    def test_completed_label_with_stopped_tracking_or_pending_submission_still_blocks(self):
+        for status, settled in (('stopped', False), ('resumed', True)):
+            job = p.load_json(af.set_job(self.c, 'concept', tracking_disposition={'status': status, 'history': []}))
+            self.assertIs(sa.job_is_settled(job), settled)
         af.set_job(self.c, 'concept', pending_submission={'index': 1})
         self.reject('job_unresolved')
 

@@ -14,7 +14,7 @@ import secrets
 import sqlite3
 
 import pipeline as p
-from studio_authority import job_is_settled, read_record
+from studio_authority import job_is_settled, read_record, tracking_is_open
 
 
 def _path(path, *, exists=False):
@@ -185,7 +185,7 @@ def _observation(experiments, row):
     state = 'completed' if job_is_settled(job) else None
     if (state is None and job.get('status') == 'failed'
             and not any(k in job for k in ('pending_submission', 'record_error', 'abandonment'))
-            and not job.get('tracking_disposition') and not job.get('operation')):
+            and not tracking_is_open(job) and not job.get('operation')):
         ids = job.get('prompt_ids'); submissions = job.get('submissions'); outputs = job.get('outputs')
         if (type(ids) is list and ids and all(type(x) is str and x.strip() for x in ids)
                 and len(set(ids)) == len(ids) and type(submissions) is list and len(submissions) == len(ids)
@@ -223,6 +223,11 @@ def _resolve_in_connection(db, attempt_id, *, experiments, expected_observation_
 
 def resolve(path, attempt_id, *, experiments, expected_observation_sha256=None):
     with _connection(path, writable=True) as db:
+        # A dispatched attempt has a retained prompt to compare; only reconcile_dispatch does that.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='p36_dispatch_tickets'").fetchone():
+            p.require(db.execute("SELECT 1 FROM p36_dispatch_tickets WHERE attempt_id=? AND state!='prepared'",
+                                 (attempt_id,)).fetchone() is None,
+                      'A dispatched attempt is resolved only by reconcile_dispatch', 'dispatch_reconciliation_required')
         return _resolve_in_connection(db, attempt_id, experiments=experiments,
                                       expected_observation_sha256=expected_observation_sha256)
 

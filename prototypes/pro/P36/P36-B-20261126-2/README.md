@@ -157,7 +157,7 @@ The [continuation report](../../../../docs/programmes/systems/research/pro/P36/P
 
 ## Source inventory and provenance
 
-All files below are in this run folder unless linked elsewhere. [UPSTREAM.json](UPSTREAM.json) records the ten byte-identical retained files from unmerged [Studio PR #2046](https://github.com/Chris0Jeky/local-asset-studio/pull/2046), head `80b274e8dde6b0333c4d39a9473f6e15e41f38e1`. `prove.py` verifies those bytes. Their source is not silently assumed to be on main.
+All files below are in this run folder unless linked elsewhere. [UPSTREAM.json](UPSTREAM.json) records the ten retained files (eight byte-identical, two adapted and marked so) from unmerged [Studio PR #2046](https://github.com/Chris0Jeky/local-asset-studio/pull/2046), head `80b274e8dde6b0333c4d39a9473f6e15e41f38e1`. `prove.py` verifies those bytes. Their source is not silently assumed to be on main.
 
 | Group | Files |
 | --- | --- |

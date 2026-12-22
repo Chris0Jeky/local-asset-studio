@@ -88,6 +88,9 @@ class IndependentDispatchReviewTests(unittest.TestCase):
         (root / 'state.json').write_bytes(p.canonical_bytes(job))
         result = self.reconcile()
         self.assertFalse(result['passed'], result)
+        with self.assertRaises(p.PipelineError) as refused:
+            ledger.resolve(self.c['ledger_path'], self.ticket['attempt_id'], experiments=self.c['experiments'])
+        self.assertEqual(refused.exception.code, 'dispatch_reconciliation_required')
         self.assert_unresolved()
         self.assertEqual(self.port.count(), 1)
 

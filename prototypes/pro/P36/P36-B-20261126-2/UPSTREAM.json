@@ -15,10 +15,12 @@
       "source_path": "prototypes/pro/P36/P36-B-20261125-1/consistency.py"
     },
     {
+      "adapted": "A recursive `file` value that is not a string is refused at export, as the handoff verifier already does.",
       "path": "pack_export.py",
-      "sha256": "89ca912e02b2b236d6970d76c2831fe1f2c7e6d64c4e90fa4d2887b571944f79",
+      "sha256": "f78427db480d55d33aab4b7feba63e1955897d7dca81a5a28c5e4756b0df4b1b",
       "source_git_blob": "0e06afe2bf1fd55f4a8149f3bc5f5c8c4737faae",
-      "source_path": "prototypes/pro/P36/P36-B-20261125-1/pack_export.py"
+      "source_path": "prototypes/pro/P36/P36-B-20261125-1/pack_export.py",
+      "source_sha256": "89ca912e02b2b236d6970d76c2831fe1f2c7e6d64c4e90fa4d2887b571944f79"
     },
     {
       "path": "fixtures.py",
