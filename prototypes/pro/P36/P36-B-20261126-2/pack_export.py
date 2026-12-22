@@ -202,7 +202,7 @@ def build_manifest(family, asset_root, metadata, *, release=False, intended_use=
         if type(node) is dict:
             for name, value in node.items():
                 if name == 'file': require(type(value) is str and value in files, 'Dangling pack file reference')
-                elif name != 'files': check_refs(value)
+                else: check_refs(value)
         elif type(node) is list:
             for value in node: check_refs(value)
     check_refs(pack)

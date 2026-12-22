@@ -122,8 +122,9 @@ class ExportGuardTests(unittest.TestCase):
 
     def test_draft_declares_required_staging_without_inventing_joined_or_rig_proof(self):
         family = fixtures.build_fixture(self.assets)
-        with self.assertRaisesRegex(pipeline.PipelineError, 'file reference'):
-            export_guard.build_guarded_manifest(family, self.assets, {**self.metadata, 'ue': {'file': 1}})
+        for bad in ({'file': 1}, {'settings': {'files': [{'file': 1}]}}):
+            with self.assertRaisesRegex(pipeline.PipelineError, 'file reference'):
+                export_guard.build_guarded_manifest(family, self.assets, {**self.metadata, 'ue': bad})
         pack = export_guard.build_guarded_manifest(family, self.assets, self.metadata)
         self.assertEqual(pack['status'], 'draft')
         self.assertNotIn('joined', pack['models']['glb'])
