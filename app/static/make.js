@@ -1165,13 +1165,13 @@
   // Replace), the look picture or the fix. Edit and re-run puts them back on screen; it never submits. Read back from this browser's
   // storage, so every field is checked before use.
   const redoOf=(a,form,sel)=>({pick:a.id,form:Object.fromEntries(Object.entries(form).filter(([,v])=>typeof v==='string')),styleLook:sel.styleLook,styleWords:!!sel.styleWords,poseMode:sel.poseMode,poseRoute:sel.poseRoute,
-    pose:sel.pose?.asset?{asset:sel.pose.asset.id}:sel.pose?.figure?{figure:sel.pose.figure,mirror:!!sel.pose.mirror}:null,fix:sel.fix});
+    pose:sel.poseMode==='sheet'?null:sel.pose?.asset?{asset:sel.pose.asset.id}:sel.pose?.figure?{figure:sel.pose.figure,mirror:!!sel.pose.mirror}:null,fix:sel.fix});
   async function redoRun(run){const r=run.redo,g=GOALS.find(x=>x.id===run.goal);if(!g?.intent||!r||typeof r.pick!=='string'||!usePrivacy({privacy:runPrivacy(run)}))return false;
     const hint=runPrivacy(run),picked=await needAsset(r.pick,hint),posed=picked&&typeof r.pose?.asset==='string'?await needAsset(r.pose.asset,hint):null;   // both pictures first: a refusal changes nothing
     if(!picked||typeof r.pose?.asset==='string'&&!posed||!usePrivacy(picked)||posed&&!usePrivacy(posed))return false;   // privacy checked for both before any state write
     state.goal=g.id;state.compare=false;state.character=null;if(choosePicture(r.pick,picked)===false)return false;
     state.form=Object.fromEntries(Object.entries(r.form&&typeof r.form==='object'?r.form:{}).filter(([,v])=>typeof v==='string'&&v.length<=2000));
-    if(['picture','figure','sheet'].includes(r.poseMode))state.poseMode=r.poseMode;if(['copy','scene','depth'].includes(r.poseRoute))state.poseRoute=r.poseRoute;
+    state.poseMode=['picture','figure','sheet'].includes(r.poseMode)?r.poseMode:'picture';if(['copy','scene','depth'].includes(r.poseRoute))state.poseRoute=r.poseRoute;
     state.pose=posed?{asset:posed}:PE()?.PRESETS?.some(x=>x.id===r.pose?.figure)?{figure:r.pose.figure,mirror:!!r.pose.mirror}:null;state.posePicking=false;
     if(typeof r.styleLook==='string')state.styleLook=r.styleLook;state.styleWords=!!r.styleWords;if(POLISH[r.fix])state.fix=r.fix;
     remember();render();return true;}
@@ -1430,7 +1430,7 @@
   const safeId=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value)?value:null;
   const draftAsset=a=>a&&safeId(a.id)?{id:a.id,privacy:classified(a),workspace_id:typeof a.workspace_id==='string'?a.workspace_id:null,title:String(a.title||'Saved picture').slice(0,300),media_type:'image'}:null;
   function draftSnapshot(privacy=creationPrivacy()){
-    const pose=state.pose?.asset?{asset:draftAsset(state.pose.asset)}:state.pose?.figure?{figure:state.pose.figure,mirror:!!state.pose.mirror}:null;
+    const pose=state.poseMode==='sheet'?null:state.pose?.asset?{asset:draftAsset(state.pose.asset)}:state.pose?.figure?{figure:state.pose.figure,mirror:!!state.pose.mirror}:null;
     const scene=q('#makeScene')?.value||'';
     return{version:1,privacy,goal:state.goal,look:state.look,source:draftAsset(state.pick),form:Object.fromEntries(DRAFT_FIELDS.filter(k=>typeof state.form[k]==='string').map(k=>[k,state.form[k].slice(0,2000)])),
       pose,poseMode:state.poseMode,poseRoute:state.poseRoute,styleLook:state.styleLook,styleWords:!!state.styleWords,fix:state.fix,scene:scene.slice(0,1000)};

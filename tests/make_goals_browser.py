@@ -858,7 +858,8 @@ def run(shots):
         page.locator('label:has([data-make-pose-mode="picture"])').click(); assert not page.is_checked('#makePoseMode-sheet')
         page.locator('[data-make-redo="%s"]' % sheet_id).click(); page.wait_for_selector('#makeSheetHint')
         assert page.is_checked('#makePoseMode-sheet') and len(jobs()) == before + 1 and 'answers are back' in page.locator('#makeStatus').inner_text()
-        assert page.evaluate('(id)=>JSON.parse(localStorage.getItem("studio.make")).runs.find(r=>r.id===id).redo.poseMode', sheet_id) == 'sheet'
+        assert page.evaluate('(id)=>{const r=JSON.parse(localStorage.getItem("studio.make")).runs.find(r=>r.id===id).redo;return [r.poseMode,r.pose]}', sheet_id) == ['sheet', None], 'an unused pose picture is not kept with a sheet, so binning it cannot block the run'
+        assert page.evaluate('()=>Object.keys(sessionStorage).filter(k=>k.startsWith("studio.make.picture-draft")).map(k=>JSON.parse(sessionStorage.getItem(k))).filter(d=>d.poseMode==="sheet").every(d=>d.pose===null)'), 'nor with its draft'
         assert not page.locator('#makeComposer [data-make-pose-mode="bogus"]').count()
         page.evaluate('()=>{const b=document.querySelector("#makePoseMode-picture");b.dataset.makePoseMode="bogus";b.click()}'); assert page.is_checked('#makePoseMode-sheet') or page.locator('#makeSheetHint').count() == 1, 'an unknown mode from the page is refused'
         page.evaluate('()=>{const b=document.querySelector("#makePoseMode-picture");b.dataset.makePoseMode="picture"}')
@@ -870,6 +871,7 @@ def run(shots):
         page.evaluate('(id)=>{const s=JSON.parse(localStorage.getItem("studio.make"));s.runs.find(r=>r.id===id).redo.poseMode="bogus";localStorage.setItem("studio.make",JSON.stringify(s))}', sheet_id)
         page.reload(); page.wait_for_selector('[data-make-redo="%s"]' % sheet_id); page.locator('[data-make-redo="%s"]' % sheet_id).click(); page.wait_for_selector('#makePoseSlot'); page.wait_for_function('document.querySelector("#makeStatus").textContent.includes("answers are back")')
         assert page.is_checked('#makePoseMode-picture') and len(jobs()) == before + 1, 'a tampered run does not set the mode'
+        page.locator('label:has([data-make-pose-mode="sheet"])').click(); page.locator('[data-make-redo="%s"]' % sheet_id).click(); page.wait_for_function('document.querySelector("#makePoseMode-picture").checked')
         # Change a picture still picks the edit recipe, not the sheet.
         page.locator('[data-make-goal="edit"]').click(); page.wait_for_selector('#makeF-change'); page.locator('#makeF-change').fill('a red scarf'); assert generate()[0]['preset_id'] == 'flux-edit'
         clicks['character-sheet'] = 3  # goal, Front side and back, Generate (no words typed)
