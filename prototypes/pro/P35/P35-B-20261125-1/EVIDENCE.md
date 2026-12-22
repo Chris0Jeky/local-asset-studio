@@ -4,6 +4,8 @@
 
 The final one-command verification at **2026-11-25 02:54:59 UTC** passed **128 tests with zero failures, errors or skips**. Eight source-prepared graph variants matched the independent materializer. All **four deterministic reports** matched both their committed compact copies and `HASHES.sha256`. See `verification.json` for the exact source/test hashes and retained environment receipt.
 
+**Windows, 22 December 2026:** the same command passed on the owner's Windows 11 PC with Python 3.14.3: 129 tests, one expected omission (the POSIX-only console interrupt test). Three things were fixed first: a complete full-profile plan (about 1.2 MB) could be written but not read back, one test wrote its manifest with Windows line endings, and two timeout tests allowed only 0.05 seconds for ordinary requests, which a busy PC misses. `verification.json` still records the original Linux run.
+
 This is software evidence. Every image output claim is **planned**; no owner Studio, ComfyUI model, GPU, real reference image, actual generation, artistic inspection, owner Keep or licence clearance was involved.
 
 | Test module | Tests | Main evidence |

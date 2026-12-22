@@ -11,7 +11,7 @@ import sys
 
 sys.dont_write_bytecode = True
 
-MAX_JSON_BYTES = 1024 * 1024
+MAX_JSON_BYTES = 4 * 1024 * 1024  # a complete full-profile plan is about 1.2 MB
 HEX = re.compile(r'[0-9a-f]{64}')
 UPLOAD = re.compile(r'[0-9a-f]{32}_[A-Za-z0-9._-]+\.(?:png|jpg|webp)')
 SMOKE_CASES = ('ordinary-neutral', 'foreshortened-arm', 'contact-heavy-grip')

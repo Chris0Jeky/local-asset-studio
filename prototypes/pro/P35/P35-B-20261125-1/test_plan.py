@@ -317,6 +317,14 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(result['ready'])
         self.assertTrue(any(b['code'] == 'time_budget_exceeded' for b in result['blockers']))
 
+    def test_complete_full_plan_survives_a_write_and_read(self):
+        result = plan.compile_plan(self.suite, self.bundle, fixture_owner(self.suite), profile='full', allow_heavy=True)
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / '.runtime' / 'plan.json'
+            plan.runtime_write(target, result, Path(td))
+            self.assertGreater(target.stat().st_size, 1024 * 1024)
+            self.assertEqual(plan.read_json(target), result)
+
     def test_art_claims_never_promote_from_a_plan(self):
         result = plan.compile_plan(self.suite, self.bundle, fixture_owner(self.suite))
         self.assertEqual(result['image_evidence'], {'generation': 'planned', 'visual_review': 'unreviewed',
@@ -330,7 +338,7 @@ class PlanTests(unittest.TestCase):
             p.write_text('{"x":1,"x":2}', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'duplicate'):
                 plan.read_json(p)
-            p.write_text('[' + '0,' * 700000 + '0]', encoding='utf-8')
+            p.write_text('[' + '0,' * (plan.MAX_JSON_BYTES // 2) + '0]', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'large'):
                 plan.read_json(p)
 

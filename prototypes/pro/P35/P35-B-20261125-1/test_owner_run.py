@@ -618,8 +618,8 @@ class OwnerRunTests(unittest.TestCase):
         self.invoke("--prepare")
         self.fake.hold_start = True
         command = self.command("--start")
-        command[-1] = "0.05"
-        result = subprocess.run(command, text=True, capture_output=True, timeout=5)
+        command[-1] = "1"  # the start reply is held; earlier reads must still finish on a busy PC
+        result = subprocess.run(command, text=True, capture_output=True, timeout=15)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout)["state"], "uncertain")
         self.fake.release_create.set()
@@ -631,17 +631,19 @@ class OwnerRunTests(unittest.TestCase):
         self.fake.hold_create = True
         observed_timeouts = []
         self.fake.on_create = lambda: observed_timeouts.append(self.journal()["effects"][-1]["request_timeout_seconds"])
-        timer = threading.Timer(.5, self.fake.release_create.set)
+        timer = threading.Timer(1.5, self.fake.release_create.set)
         timer.start()
         try:
             command = self.command("--prepare")
-            command[-1] = "0.05"  # Ordinary GET/start timeout must not cap model-hashing preparation.
-            command.extend(["--prepare-timeout", "1"])
-            result = subprocess.run(command, text=True, capture_output=True, timeout=5)
+            # Ordinary GET/start timeout must not cap model-hashing preparation. The hold outlasts it,
+            # and it leaves a busy PC room to answer the ordinary requests.
+            command[-1] = "1"
+            command.extend(["--prepare-timeout", "10"])
+            result = subprocess.run(command, text=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(json.loads(result.stdout)["state"], "prepared")
-            self.assertEqual(observed_timeouts, [1, 1])
-            self.assertEqual(self.journal()["prepare_timeout_seconds"], 1)
+            self.assertEqual(observed_timeouts, [10, 10])
+            self.assertEqual(self.journal()["prepare_timeout_seconds"], 10)
             self.assertIsNone(self.journal()["run_started_at"])
             self.assertEqual(self.journal()["attempts_reserved"], 0)
         finally:

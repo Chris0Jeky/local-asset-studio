@@ -233,7 +233,7 @@ class EntryPointTests(unittest.TestCase):
             raw = entry.json_bytes(data['example.json'])
             (package / 'evidence/example.json').write_bytes(raw)
             digest = hashlib.sha256(raw).hexdigest()
-            (package / 'HASHES.sha256').write_text(digest + '  ' + entry.PACKAGE_REL + '/evidence/example.json\n', encoding='utf-8')
+            (package / 'HASHES.sha256').write_text(digest + '  ' + entry.PACKAGE_REL + '/evidence/example.json\n', encoding='utf-8', newline='\n')
             self.assertEqual(entry.check_hashes(package, data), {'checked': 1, 'matches': True})
             with self.assertRaisesRegex(ValueError, 'regenerated'):
                 entry.check_hashes(package, {'example.json': {'measured': 1}})
