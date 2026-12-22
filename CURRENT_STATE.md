@@ -1,4 +1,31 @@
-# Current state — 5 November 2026
+# Current state — 22 December 2026
+
+## 2026-12-22 — One character across four scenes, a sheet button, and the library save fix
+
+Forty-one pictures were made on the RX 9070 XT (driver 32.0.32031.5009) through an isolated Studio on 8291
+and primary ComfyUI on 8188. All 41 completed; Windows logged no display driver reset (event 4101) that day.
+
+- **Character consistency, agent-inspected only, no owner judgement.** A written description alone
+  (One Obsession Anima v2.0, first try per scene) moved the silver streak to the other side and the scar
+  between nose, cheek and eye. The same scenes from one portrait through `flux-edit` (FLUX.2 Klein 4B,
+  6 steps) kept streak, eyes, coat and belt. The after pictures were picked from three final tries each,
+  after five earlier tries per scene, with fuller wording and another model, so this is not a controlled
+  comparison. The scar still changes length and shape, and one of the twelve final tries put it on the
+  wrong side. `combine-klein-9b-copypose` with the before pictures as pose sources carried their
+  misplaced streak or scar into the quay and cafe results.
+- **Runs.** Portrait: canon-3 `7b6aff9f-9c72-4ebd-a60f-57ac94f5c605` (22.3 s, `OneObsession-Anima-v20-Baseline_00035_.png`). Before: before-quay `ae660f1e-5b20-4ae8-a3e5-45139526a145` (22.1 s, `OneObsession-Anima-v20-Baseline_00036_.png`); before-cafe `e0047907-36af-446e-ac06-6025e331d02c` (22.2 s, `OneObsession-Anima-v20-Baseline_00037_.png`); before-rain `0c9ee2c9-7c4f-4f6a-a26d-dbe347394448` (22.2 s, `OneObsession-Anima-v20-Baseline_00038_.png`); before-clock `7859ff20-9ecf-46d4-9235-cf7e76a7d8ca` (22.1 s, `OneObsession-Anima-v20-Baseline_00039_.png`).
+  After: v4-quay-2 `fec1de13-40d1-4ac4-b5a1-87c626fe7731` (20.1 s, `FLUX-Edit_00050_.png`); v4-cafe-3 `24cea880-60ba-407e-b172-16a2de359652` (18.1 s, `FLUX-Edit_00055_.png`); v4-rain-1 `c39a2041-935d-4257-b7e3-fb61672bc0c1` (16.2 s, `FLUX-Edit_00048_.png`); v4-clock-1 `75a95a21-01e7-4b0f-8389-9b60c13a7857` (16.1 s, `FLUX-Edit_00049_.png`).
+  The times include queueing and model loading. Files stay in ComfyUI's `output/`.
+- **Front, side and back in Make (#2061).** Pressed once for real: job `7e007cb3-1bd7-4e19-b48c-239019b9139a`,
+  prompt `01d69886-5952-4569-8699-267e2cfef2a8`, 91 s, `Klein-9B-tripleview_00002_.png`. One request was sent, none before
+  Generate. The scar is faint from the front and missing from the side.
+- **Library save fix (#2062).** ComfyUI's `output/` has been a junction to `H:` since 3 December 2026, and every
+  new output was refused with "Path escapes the repository". After the fix and one restart the isolated Studio
+  registered all 41. The main Studio was not started or restarted.
+- **Prototypes merged beside the app:** P35 comparison runner (#2047) and P36 identity gate (#2049, replaces #2046).
+  Neither has been run on a real picture.
+
+## Earlier: 5 November 2026
 
 ## 2026-11-05 — Runtime recovery, Review guidance and native follow-through (third pass)
 
