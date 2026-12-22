@@ -973,7 +973,7 @@
   // so it is an explicit choice with a warning (owner, 16 Oct); plain 9B stays hidden. Neither is an automatic Copy Pose fallback.
   const POSE_ROUTE={copy:'combine-klein-9b-copypose',scene:'combine-klein-9b-replace',depth:'combine-klein-9b-depth'},POSE_OFF=['combine-klein-9b-depth','combine-klein-9b'];
   // Front, side and back is a Character in a new pose mode with no pose: the sheet recipe is an instruction edit on the server, so its claim says `edit`.
-  const SHEET='character-sheet-klein-9b',POSE_MODES=['picture','figure','sheet'],sheeting=g=>g.intent==='combine'&&state.poseMode==='sheet';
+  const SHEET='character-sheet-klein-9b',sheeting=g=>g.intent==='combine'&&state.poseMode==='sheet';
   const notReady=p=>!p?'is not in the recipe library':p.runtime_block?'cannot run here ('+p.runtime_block.replace(/[\s.]+$/,'')+')':'needs '+missingFor(p).length+' model file'+(missingFor(p).length>1?'s':'')+' first (open Models & setup)';
   function goalBlocker(g,p){
     if(draftProblem)return draftProblem;
@@ -1171,7 +1171,7 @@
     if(!picked||typeof r.pose?.asset==='string'&&!posed||!usePrivacy(picked)||posed&&!usePrivacy(posed))return false;   // privacy checked for both before any state write
     state.goal=g.id;state.compare=false;state.character=null;if(choosePicture(r.pick,picked)===false)return false;
     state.form=Object.fromEntries(Object.entries(r.form&&typeof r.form==='object'?r.form:{}).filter(([,v])=>typeof v==='string'&&v.length<=2000));
-    if(POSE_MODES.includes(r.poseMode))state.poseMode=r.poseMode;if(['copy','scene','depth'].includes(r.poseRoute))state.poseRoute=r.poseRoute;
+    if(['picture','figure','sheet'].includes(r.poseMode))state.poseMode=r.poseMode;if(['copy','scene','depth'].includes(r.poseRoute))state.poseRoute=r.poseRoute;
     state.pose=posed?{asset:posed}:PE()?.PRESETS?.some(x=>x.id===r.pose?.figure)?{figure:r.pose.figure,mirror:!!r.pose.mirror}:null;state.posePicking=false;
     if(typeof r.styleLook==='string')state.styleLook=r.styleLook;state.styleWords=!!r.styleWords;if(POLISH[r.fix])state.fix=r.fix;
     remember();render();return true;}
@@ -1335,7 +1335,7 @@
     if(t.dataset.makeFix){state.fix=t.dataset.makeFix;redraw('#makeFix-'+state.fix);return;}
     if(t.dataset.makeStyle){state.styleLook=t.dataset.makeStyle;for(const r of view.querySelectorAll('[data-make-style]')){r.removeAttribute('aria-invalid');r.removeAttribute('aria-describedby');}settleMissing();return;}
     if(t.dataset.makePoseRoute){state.poseRoute=t.dataset.makePoseRoute;redraw('#makePoseRoute-'+state.poseRoute);return;}
-    if(t.dataset.makePoseMode){if(!POSE_MODES.includes(t.dataset.makePoseMode))return;state.poseMode=t.dataset.makePoseMode;state.posePicking=false;redraw('#makePoseMode-'+state.poseMode);return;}
+    if(t.dataset.makePoseMode){if(!['picture','figure','sheet'].includes(t.dataset.makePoseMode))return;state.poseMode=t.dataset.makePoseMode;state.posePicking=false;redraw('#makePoseMode-'+state.poseMode);return;}
     // A new figure is a new pose: its words replace the pose answer (Create clears it the same way, #492); edit them freely.
     if(t.dataset.makeFigure){const fig=PE().PRESETS.find(x=>x.id===t.dataset.makeFigure);state.pose={figure:fig.id,mirror:!!state.pose?.mirror};state.form.pose=fig.label.toLowerCase();redraw('#makeFigure-'+fig.id);return;}
     if('makeMirror' in t.dataset&&state.pose?.figure){state.pose.mirror=t.checked;redraw('#makeMirror');}});
@@ -1476,7 +1476,7 @@
   }
   function applyDraft(d){
     state.goal=d.goal;state.look=safeId(d.look);state.pick=draftAsset(d.source);state.form={...d.form};state.character=null;state.repicking=false;state.posePicking=false;
-    state.poseMode=POSE_MODES.includes(d.poseMode)?d.poseMode:'picture';state.poseRoute=['copy','scene','depth'].includes(d.poseRoute)?d.poseRoute:'copy';
+    state.poseMode=['picture','figure','sheet'].includes(d.poseMode)?d.poseMode:'picture';state.poseRoute=['copy','scene','depth'].includes(d.poseRoute)?d.poseRoute:'copy';
     state.pose=d.pose?.asset?{asset:draftAsset(d.pose.asset)}:PE()?.PRESETS?.some(p=>p.id===d.pose?.figure)?{figure:d.pose.figure,mirror:!!d.pose.mirror}:null;
     state.styleLook=safeId(d.styleLook);state.styleWords=!!d.styleWords;state.fix=POLISH[d.fix]?d.fix:'face';
     if(typeof d.scene==='string')writeScene(d.scene.slice(0,1000),d.goal,d.privacy);

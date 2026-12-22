@@ -868,7 +868,7 @@ def run(shots):
         page.evaluate('()=>{for(const k of Object.keys(sessionStorage))if(k.startsWith("studio.make.picture-draft")){const d=JSON.parse(sessionStorage.getItem(k));d.poseMode="bogus";sessionStorage.setItem(k,JSON.stringify(d))}}')
         page.reload(); page.wait_for_selector('#makePoseSlot'); page.wait_for_selector('#makePoseMode-picture'); assert page.is_checked('#makePoseMode-picture') and not page.locator('#makeSheetHint').count(), 'an unknown stored mode is refused'
         page.evaluate('(id)=>{const s=JSON.parse(localStorage.getItem("studio.make"));s.runs.find(r=>r.id===id).redo.poseMode="bogus";localStorage.setItem("studio.make",JSON.stringify(s))}', sheet_id)
-        page.reload(); page.wait_for_selector('[data-make-redo="%s"]' % sheet_id); page.locator('[data-make-redo="%s"]' % sheet_id).click(); page.wait_for_selector('#makePoseSlot')
+        page.reload(); page.wait_for_selector('[data-make-redo="%s"]' % sheet_id); page.locator('[data-make-redo="%s"]' % sheet_id).click(); page.wait_for_selector('#makePoseSlot'); page.wait_for_function('document.querySelector("#makeStatus").textContent.includes("answers are back")')
         assert page.is_checked('#makePoseMode-picture') and len(jobs()) == before + 1, 'a tampered run does not set the mode'
         # Change a picture still picks the edit recipe, not the sheet.
         page.locator('[data-make-goal="edit"]').click(); page.wait_for_selector('#makeF-change'); page.locator('#makeF-change').fill('a red scarf'); assert generate()[0]['preset_id'] == 'flux-edit'
