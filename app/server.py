@@ -1318,7 +1318,8 @@ class Studio:
         root = Path((job or {}).get("comfy_root", self.comfy_root)).resolve()
         kind = output.get("type", "output")
         if kind not in ("output", "temp"): raise StudioError("Unsupported output location")
-        return inside(root / kind, root / kind / str(output.get("subfolder") or "") / str(output.get("filename") or ""))
+        base = (root / kind).resolve()   # ComfyUI's output folder may itself be a link to another drive; only leaving its target is an escape
+        return inside(base, base / str(output.get("subfolder") or "") / str(output.get("filename") or ""))
 
     def index_outputs(self, job, advise=True, known=None):
         for index, output in enumerate(job.get("outputs", [])):
