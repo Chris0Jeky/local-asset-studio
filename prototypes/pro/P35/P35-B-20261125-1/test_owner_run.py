@@ -441,6 +441,48 @@ class OwnerRunTests(unittest.TestCase):
                 self.invoke("--prepare", ok=False)
                 self.assertEqual(self.posts(), [])
 
+    def test_a_refusal_before_any_post_does_not_lock_the_plan(self):
+        self.fake.backends["active"] = "other"
+        refused = self.invoke("--start", ok=False)
+        self.assertEqual((refused["state"], refused["lock_retained"], self.posts()), ("refused", False, []))
+        self.assertFalse(self.journal_path().exists())
+        self.assertEqual(len(list(self.journal_path().parent.glob("journal.refused-*.json"))), 1)
+        self.fake.backends["active"] = "primary"
+        self.assertEqual(self.invoke("--start")["state"], "completed")
+
+    def test_a_refused_start_keeps_the_prepared_projects_startable(self):
+        self.invoke("--prepare")
+        self.fake.backends["active"] = "other"
+        self.invoke("--start", ok=False)
+        self.assertEqual(self.journal()["state"], "prepared")
+        self.fake.backends["active"] = "primary"
+        self.assertEqual(self.invoke("--start")["state"], "completed")
+        self.assertEqual(len([path for path, _ in self.posts() if path == "/api/production"]), len(self.plan["chunks"]))
+
+    def test_an_uncertain_picture_is_not_sent_again_under_another_plan(self):
+        self.fake.bad_after_start = "uncertain"
+        self.invoke("--start", ok=False)
+        self.fake.bad_after_start = None
+        sent = len(self.posts())
+        self.plan["campaign_id"] = hashlib.sha256(b"same pictures, other options").hexdigest()
+        for chunk in self.plan["chunks"]:
+            chunk["name"] = chunk["payload"]["name"] = f"P35 {self.plan['campaign_id'][:16]} {chunk['id']}"
+        self.write_plan()
+        self.assertIn("outcome is unknown", self.invoke("--start", ok=False)["error"])
+        self.assertEqual(len(self.posts()), sent)
+
+    def test_journal_replacement_waits_for_a_short_reader(self):
+        target = self.root / "journal.json"
+        target.write_bytes(b"old")
+        reader = target.open("rb")
+        timer = threading.Timer(.3, reader.close)
+        timer.start()
+        try:
+            owner_run.atomic_write(target, b"new")
+        finally:
+            timer.join()
+        self.assertEqual(target.read_bytes(), b"new")
+
     def test_unknown_and_failed_states_stop_before_later_start(self):
         for state in ("mystery", "failed", "cancelled", "uncertain", "stopped", "interrupted"):
             with self.subTest(state=state):
@@ -630,9 +672,14 @@ class OwnerRunTests(unittest.TestCase):
     def test_create_has_separate_bounded_timeout_recorded_before_post(self):
         self.fake.hold_create = True
         observed_timeouts = []
-        self.fake.on_create = lambda: observed_timeouts.append(self.journal()["effects"][-1]["request_timeout_seconds"])
         timer = threading.Timer(1.5, self.fake.release_create.set)
-        timer.start()
+
+        def created():
+            observed_timeouts.append(self.journal()["effects"][-1]["request_timeout_seconds"])
+            if len(observed_timeouts) == 1:
+                timer.start()  # the hold is measured from the arrival of the create, not from process start
+
+        self.fake.on_create = created
         try:
             command = self.command("--prepare")
             # Ordinary GET/start timeout must not cap model-hashing preparation. The hold outlasts it,
@@ -649,7 +696,8 @@ class OwnerRunTests(unittest.TestCase):
         finally:
             self.fake.release_create.set()
             timer.cancel()
-            timer.join()
+            if observed_timeouts:
+                timer.join()
 
     def test_create_prepare_timeout_still_leaves_uncertainty_without_retry(self):
         self.fake.hold_create = True
