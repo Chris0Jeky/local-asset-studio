@@ -619,7 +619,7 @@
   // (strengths, words, negative and seed do not change the time). Anything else falls back to the server's guess, worded as one.
   const labTimed=(look,t,w,h)=>{const p=presetFor(look),[dw,dh]=shapeSize(p,look,'design'),own=adapters(look);
     return(!t||(!t.preset||t.preset===p?.id)&&t.steps==null&&!t.turbo&&!t.sampler&&(t.rows||[]).every(r=>own.some(a=>a.key===r.slot&&(!r.name||r.name===a.name))))&&Math.abs(w*h-dw*dh)<=0.05*dw*dh;};
-  const rough=e=>e?.confidence==='none',basis=e=>rough(e)?', a rough guess: nothing like it has run on this PC yet.':', from earlier runs on this PC.';
+  const rough=e=>e?.confidence==='none',loading=e=>Number(e?.loading_seconds)||0,basis=e=>rough(e)?', a rough guess: nothing like it has run on this PC yet.':', from earlier runs on this PC.'+(loading(e)?' This one may take about '+duration(loading(e))+', because the model has to load first.':'');
   function syncOperation(){
     placeStatus();statusEl.textContent=state.status;
     const g=goal(),why=g.intent?goalNow(g,goalRoute(g)):state.compare?compareBlocker():current()&&lookWhy(current());
@@ -702,12 +702,12 @@
   // counts unfinished runs and shows a tick when one finished unseen. Text only: no notification, sound or extra press. The clock is
   // aria-hidden inside the live #makeRuns region so it never announces every second; the estimate reads the run's own privacy history.
   const PAINTING=['submitting','running','observing'],clock=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
-  function runClock(job,e,now){if(!PAINTING.includes(job.status)||!job.started_at)return '';const spent=now-Number(job.started_at),t=rough(e)?0:Number(e?.estimate_seconds)||0;
-    return clock(spent)+(t?(spent>t*1.5?', longer than the usual '+duration(t):' of about '+duration(t)):'');}
+  function runClock(job,e,now){if(!PAINTING.includes(job.status)||!job.started_at)return '';const spent=now-Number(job.started_at),t=rough(e)?0:Number(e?.estimate_seconds)||0,load=Number(e?.loading_seconds)||0;
+    return clock(spent)+(t?(spent<=t*1.5?' of about '+duration(t):spent<=load*1.5?', about '+duration(load)+' when the model loads first':', longer than the usual '+duration(t)):'');}
   // ComfyUI's slow state on this PC (Klein 9B at 53-63 s/step instead of 6.5) survives idle and /free; only a restart cures it (#1702).
   // Said once, only against a well-measured usual time, and only as advice: nothing is cancelled, restarted or sent again.
   const SLOW='Much slower than usual on this PC. If the next run is slow too, restart ComfyUI between runs.';
-  const slowRun=(job,e,now)=>PAINTING.includes(job.status)&&!!job.started_at&&e?.confidence==='high'&&(t=>t>0&&now-job.started_at>Math.max(3*t,t+120))(Number(e.estimate_seconds)||0);
+  const slowRun=(job,e,now)=>PAINTING.includes(job.status)&&!!job.started_at&&e?.confidence==='high'&&(t=>t>0&&now-job.started_at>Math.max(3*t,t+120,1.5*(Number(e.loading_seconds)||0)))(Number(e.estimate_seconds)||0);
   const estimates=new Map(),baseTitle=document.title;let clockTimer=0,wasBusy=0,doneUnseen=false;
   function runTitle(){const busy=state.runs.filter(r=>!FINAL.includes(r.job.status)).length;if(busy<wasBusy&&document.hidden)doneUnseen=true;wasBusy=busy;
     const next=(busy?'('+busy+') ':doneUnseen?'✓ ':'')+baseTitle;if(document.title!==next)document.title=next;}
