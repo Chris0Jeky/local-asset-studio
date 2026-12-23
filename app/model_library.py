@@ -81,7 +81,10 @@ class ModelLibrary:
 
     def elsewhere(self, asset, extra=None):
         """The pinned file in a folder ComfyUI also reads, when the main folder has none; else None."""
-        found = None if self.locate(asset).exists() else extra_model_paths.find(self.extra() if extra is None else extra, relative_model_path(asset["file"]).as_posix())
+        return None if self.locate(asset).exists() else self.moved(relative_model_path(asset["file"]).as_posix(), extra)
+
+    def moved(self, relative, extra=None):
+        found = extra_model_paths.find(self.extra() if extra is None else extra, relative)
         return found and found[0]
 
     def destination(self, asset):

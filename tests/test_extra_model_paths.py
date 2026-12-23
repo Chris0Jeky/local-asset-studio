@@ -8,6 +8,7 @@ from unittest.mock import patch
 import test_preset_model_readiness as fixture
 from test_server import server
 import extra_model_paths
+import i2v_diagnostics
 import model_library
 
 MOVED = 'diffusion_models/sub/big.safetensors'
@@ -57,6 +58,11 @@ class ExtraFolderTests(unittest.TestCase):
         with patch.object(server.wan_capacity, 'enforce'), patch.object(studio, 'host_commit_preflight'), patch.object(studio, 'node_info', return_value=self.schema), patch.object(studio, 'validate_graph'), patch.object(studio, '_request', return_value={'system': {}, 'devices': []}):
             bundle = studio.production_preflight(preset, graph)
         self.assertEqual([Path(m['path']) for m in bundle['models']], [path.resolve()])
+
+    def test_a_video_report_names_the_moved_file(self):
+        self.moved(); path = self.put('diffusion_models/plain.safetensors', root=self.root/'other'); self.graph['1']['inputs']['unet_name'] = 'plain.safetensors'
+        record, = i2v_diagnostics.model_records(self.studio(), self.graph, self.root)
+        self.assertEqual((record['present'], Path(record['path'])), (True, path))
 
     def test_the_main_folder_wins_and_an_absent_drive_is_missing(self):
         path = self.moved(); main = self.put(MOVED); studio = self.studio()
