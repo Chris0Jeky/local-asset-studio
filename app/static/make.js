@@ -980,7 +980,7 @@
   const notReady=p=>!p?'is not in the recipe library':p.runtime_block?'cannot run here ('+p.runtime_block.replace(/[\s.]+$/,'')+')':'needs '+missingFor(p).length+' model file'+(missingFor(p).length>1?'s':'')+' first (open Models & setup)';
   function goalBlocker(g,p){
     if(draftProblem)return draftProblem;
-    if(figuring(g))return classified(state.pick)==='private'?'A 3D figure can be built from regular pictures only, not from a private one.':'';
+    if(figuring(g))return classified(state.pick)==='private'||creationPrivacy()==='private'?'A 3D figure is always saved as a regular one. Choose a regular picture and turn Private off.':'';
     const runtime=runtimeBlocker();if(runtime)return runtime;
     if(g.intent==='repair'){const plan=state.pick&&state.polish[state.pick.id+':'+state.fix];return plan&&!plan.ok?inMake(plan.reason):'';}
     if(!ready())return'Recipes are still loading.';if(!p)return'No recipe on this PC can do this yet.';if(p.runtime_block)return p.runtime_block;
@@ -1219,7 +1219,7 @@
       }
       job.privacy=job.privacy||captured.privacy;
       const sheet=g.intent==='combine'&&sel.poseMode==='sheet';
-      state.runs.unshift({job,look:g.intent==='repair'?polishName(a.id,sel.fix):sheet?'Character sheet':g.name,lookId:null,goal:g.id,scene:null,title:sheet?'Character sheet':String(form[{edit:'change',animate:'motion',combine:'who'}[g.intent]]||'').trim()||pictureLabel(a),...(g.intent==='combine'&&!sheet?{fills:{who:String(form.who||'').trim(),clothes:String(form.clothes||'').trim()}}:{}),redo:redoOf(a,form,sel)});remember();
+      state.runs.unshift({job,look:g.intent==='repair'?polishName(a.id,sel.fix):sheet?'Character sheet':g.name,lookId:null,goal:g.id,scene:null,title:sheet?'Character sheet':String(form[{edit:'change',animate:'motion',combine:'who'}[g.intent]]||'').trim()||pictureLabel(a),...(g.intent==='combine'&&!sheet?{fills:{who:String(form.who||'').trim(),clothes:String(form.clothes||'').trim()}}:{}),redo:{...redoOf(a,form,sel),...(g.intent==='mesh'?{meshMode:'picture'}:{})}});remember();
       if(epoch===privacyEpoch)say('Started. The result appears in Your pictures as it finishes; you can leave this page.');renderRuns();poll(job.id);if(epoch===privacyEpoch)window.StudioPrivacy?.submitted?.(captured);
       if(typeof refresh==='function')void refresh();
     }catch(error){if(epoch===privacyEpoch)say(error.message);}
@@ -1399,7 +1399,7 @@
     // A result's next step opens that picture goal here with the picture already chosen.
     const pickNext=e.target.closest('[data-make-select]');if(pickNext){state.selected[pickNext.dataset.runId]=pickNext.dataset.makeSelect;renderRuns();q('.make-selected [data-make-select="'+CSS.escape(pickNext.dataset.makeSelect)+'"]')?.closest('figure')?.querySelector('.make-next button:not(:disabled),.make-next summary')?.focus();return;}
     const from=e.target.closest('[data-make-from]');if(from){const next=GOALS.find(x=>x.intent===from.dataset.makeFrom),run=state.runs.find(r=>(r.job.outputs||[]).some(o=>o.asset_id===from.dataset.asset));if(!next||!usePrivacy({privacy:runPrivacy(run||{})}))return;
-      void needAsset(from.dataset.asset,runPrivacy(run||{})).then(a=>{if(!a||choosePicture(from.dataset.asset,a)===false)return;if(next.intent==='combine'&&run?.fills)for(const k of['who','clothes'])if(run.fills[k]&&!state.form[k])state.form[k]=run.fills[k];state.goal=next.id;state.compare=false;state.character=null;remember();render();
+      void needAsset(from.dataset.asset,runPrivacy(run||{})).then(a=>{if(!a||choosePicture(from.dataset.asset,a)===false)return;if(next.intent==='combine'&&run?.fills)for(const k of['who','clothes'])if(run.fills[k]&&!state.form[k])state.form[k]=run.fills[k];state.goal=next.id;state.compare=false;state.character=null;state.meshMode=null;remember();render();
         const blocked=goalBlocker(next,goalRoute(next));say(next.name+': your picture is chosen'+(blocked?', but this cannot run yet.':next.intent==='mesh'?'. Press Generate.':'. Fill in what is asked, then press Generate.'));
         // A disabled button takes no focus and moves nothing, so the press looked dead: land on the first answer, else on the step itself.
         const step=q('#makeComposer .make-step');(q('#makeComposer textarea,#makeComposer input:checked,#makeComposer input:not(:disabled)')||step?.querySelector('h2'))?.focus({preventScroll:true});step?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});});return;}

@@ -85,29 +85,35 @@ class FigureTests(unittest.TestCase):
     def test_a_failed_save_can_be_pressed_again(self):
         self.stand_in(); source = self.picture()
         with patch.object(self.studio, "_save", side_effect=OSError("disk full")), self.assertRaises(OSError): sheet_figures.make(self.studio, source["id"])
-        self.assertEqual(sheet_figures.make(self.studio, source["id"])["status"], "completed")
+        folder = self.studio.runs / sheet_figures.figure_id(source["sha256"], sheet_figures.hashlib.sha256(sheet_figures.SCRIPT.read_bytes()).hexdigest())
+        folder.mkdir(); (folder / "figure.glb").write_bytes(b"half")   # a crash before the record was written
+        job = sheet_figures.make(self.studio, source["id"]); self.assertEqual((job["status"], (folder / "figure.glb").read_bytes()), ("completed", GLB))
 
     def test_private_binned_and_non_picture_assets_are_refused(self):
         self.stand_in()
         with self.assertRaisesRegex(ValueError, "not found"): sheet_figures.make(self.studio, self.picture(privacy="private")["id"])
         with self.assertRaisesRegex(ValueError, "not found"): sheet_figures.make(self.studio, None)
-        figure = sheet_figures.make(self.studio, self.picture()["id"])
-        with self.assertRaisesRegex(ValueError, "Only a picture"): sheet_figures.make(self.studio, figure["outputs"][0]["asset_id"])
+        source = self.picture(); figure = sheet_figures.make(self.studio, source["id"])["outputs"][0]["asset_id"]
+        with self.assertRaisesRegex(ValueError, "Only a picture"): sheet_figures.make(self.studio, figure)
+        with self.studio.assets.connection() as db: db.execute("UPDATE assets SET trashed_at=1 WHERE id=?", (figure,))
+        with self.assertRaisesRegex(ValueError, "in the Bin. Restore it there"): sheet_figures.make(self.studio, source["id"])
 
     def test_the_route_answers_with_the_figure_and_checks_its_origin(self):
         self.stand_in(); http = server.create_server(self.root, port=0, studio_factory=lambda _: self.studio)
         thread = threading.Thread(target=http.serve_forever, daemon=True); thread.start()
         self.addCleanup(thread.join, 5); self.addCleanup(http.server_close); self.addCleanup(http.shutdown)
-        def call(body, origin="http://127.0.0.1:8191"):
+        def call(body, origin="http://127.0.0.1:8191", **headers):
             connection = HTTPConnection("127.0.0.1", http.server_port, timeout=120)
             try:
-                connection.request("POST", "/api/figures", json.dumps(body), headers={"Host": "127.0.0.1:8191", "Origin": origin, "Content-Type": "application/json"})
+                connection.request("POST", "/api/figures", json.dumps(body), headers={"Host": "127.0.0.1:8191", "Origin": origin, "Content-Type": "application/json", **headers})
                 reply = connection.getresponse(); return reply.status, json.loads(reply.read())
             finally: connection.close()
         source = self.picture(); status, body = call({"asset_id": source["id"]})
         self.assertEqual((status, body["job"]["status"], body["job"]["outputs"][0]["media_type"]), (200, "completed", "3d"))
         self.assertIn(call({"asset_id": "nothing"})[0], (400, 404))
         self.assertEqual(call({"asset_id": source["id"]}, "https://evil.invalid")[0], 403)
+        before = len(self.studio.jobs); status, body = call({"asset_id": self.picture(sheet(ground="ivory"))["id"]}, **{"X-Studio-Creation-Privacy": "private"})
+        self.assertGreaterEqual(status, 400, "a figure is never saved as regular while Private is on"); self.assertEqual(len(self.studio.jobs) - before, 1, "only the import")
 
     def test_the_real_builder_makes_a_standing_textured_figure(self):
         if not has_geometry(): self.skipTest("numpy, scipy and scikit-image are not Studio dependencies")

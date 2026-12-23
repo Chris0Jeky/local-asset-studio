@@ -898,6 +898,7 @@ def run(shots):
         figure = page.locator('[data-run="figure-0"]'); assert figure.count() == 1, 'the same figure is one card'
         assert figure.locator('a[download="figure.glb"]').get_attribute('href') == '/api/assets/asset-0/file' and 'Open the 3D model' in figure.inner_text(), figure.inner_text()
         page.locator('label:has(#makeMeshMode-picture)').click(); page.locator('[data-make-redo="figure-0"]').click(); page.wait_for_function('document.querySelector("#makeMeshMode-sheet").checked')
+        page.locator('label:has(#makeMeshMode-picture)').click(); step.click(); page.wait_for_function('document.querySelector("#makeMeshMode-sheet").checked')   # the button under the sheet always opens the sheet way
         # One picture whose 3D recipe cannot run: the way that works is offered, and it opens Front, side and back with nothing sent.
         source['preset_id'] = kept; page.reload(); page.wait_for_load_state('networkidle'); goal('mesh', 'asset-0'); assert page.is_checked('#makeMeshMode-picture') and not page.locator('[data-make-sheet-first]').count()
         page.evaluate('for(const p of catalog.presets)if(p.id==="trellis-auto-cutout"||p.continuation_capability?.operation==="image-to-3d")p.runtime_block="Its model files are gone."'); page.locator('label:has(#makeMeshMode-sheet)').click(); page.locator('label:has(#makeMeshMode-picture)').click()

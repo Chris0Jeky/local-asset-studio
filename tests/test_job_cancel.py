@@ -321,7 +321,7 @@ class JobCancelTests(unittest.TestCase):
                 with patch.object(studio, "_sample_gpu_memory"), patch.object(studio, "_settle_gpu_memory"), self.assertRaises(server.StudioError): studio._run(job)
                 self.assertEqual((job["status"], job["failure"]["kind"]), ("failed", "stopped_outside")); self.assertNoResubmission(studio)
                 self.assertNotIn("execution error", job["message"]); self.assertIn("did not cause an error", job["message"]); self.assertIn("run it again", job["message"])
-                self.assertEqual("graphics card ran out of room" in job["message"], card_full)
+                self.assertEqual("graphics card was short of room" in job["message"], card_full)
                 self.assertEqual(self.state(studio, job)["failure"], job["failure"])
 
     def test_a_history_read_lost_while_verifying_a_delete_is_rechecked_on_the_next_pass(self):

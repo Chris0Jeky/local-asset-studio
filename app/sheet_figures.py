@@ -69,14 +69,17 @@ def make(studio, asset_id):
         raw = path.read_bytes()
         if hashlib.sha256(raw).hexdigest() != asset["sha256"]: raise ValueError("The picture's saved bytes changed; no figure was made.")
         script_sha = hashlib.sha256(SCRIPT.read_bytes()).hexdigest(); identifier = figure_id(asset["sha256"], script_sha)
-        if identifier in studio.jobs: return studio.jobs[identifier]
+        if identifier in studio.jobs:
+            job = studio.jobs[identifier]
+            if studio.assets.get(job["outputs"][0]["asset_id"]).get("trashed_at"): raise ValueError("The 3D figure of this sheet is in the Bin. Restore it there to use it again.")
+            return job
         started = time.time()
         with tempfile.TemporaryDirectory(prefix="studio-figure-") as scratch:
             sheet, target = Path(scratch) / "sheet", Path(scratch) / FILENAME; sheet.write_bytes(raw)
             numbers, python = _build(studio.config, sheet, target); model = target.read_bytes()
         directory = studio.runs / identifier
-        try: directory.mkdir(parents=True)
-        except FileExistsError: raise ValueError("A folder for this figure exists without a readable record. Inspect it before trying again: %s" % directory) from None
+        directory.mkdir(parents=True, exist_ok=True)   # a crash before the record was written leaves only the figure file, which this replaces
+        if (directory / "state.json").exists(): raise ValueError("A record of this figure exists but could not be read. Inspect it before trying again: %s" % directory)
         try:
             (directory / FILENAME).write_bytes(model)
             receipt = {"version": 1, "sheet_asset_id": asset["id"], "sheet_sha256": asset["sha256"], "builder": "scripts/sheet_figure.py", "builder_sha256": script_sha,

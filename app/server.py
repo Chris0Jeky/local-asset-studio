@@ -2489,12 +2489,12 @@ class Studio:
     @staticmethod
     def _stopped_failure(card_full):
         """A prompt ComfyUI was told to interrupt, when the Studio did not ask for it. Nothing in the recipe failed."""
-        return {"kind": "stopped_outside", "title": "Stopped: the graphics card was full" if card_full else "Stopped before it finished",
-                "summary": "The graphics card ran out of room while this was running, and the run was stopped." if card_full
+        return {"kind": "stopped_outside", "title": "Stopped: the graphics card was short of room" if card_full else "Stopped before it finished",
+                "summary": "The graphics card was short of room while this was running, and something outside the Studio stopped the run." if card_full
                     else "Something outside the Studio told ComfyUI to stop this run.",
                 "action": ("Your recipe did not cause an error. Close other programs that use the graphics card (games, 3D tools, other AI tools), then run it again."
                     if card_full else "Your recipe did not cause an error. You can run it again."),
-                "detail": "ComfyUI reported execution_interrupted. The Studio had not asked it to stop, and it was not sent again."}
+                "detail": "ComfyUI reported execution_interrupted. The Studio has no record of asking it to stop, and it was not sent again."}
 
     @staticmethod
     def _execution_failure(detail):
@@ -2775,6 +2775,7 @@ class Studio:
                     submission["status"] = "failed"
                     if not errors and job_cancel.interrupted(history):
                         # Interrupted, but not by this Studio's cancel: a memory guard in ComfyUI or another program did it.
+                        self._collect_outputs(job, submission, history); self.index_outputs(job)   # a picture saved before the stop is kept, as after a cancel
                         gpu = submission.get("gpu_memory")
                         job["failure"] = self._stopped_failure(isinstance(gpu, dict) and gpu.get("spilled") is True)
                         message = f"{job['failure']['summary']} {job['failure']['action']}"
