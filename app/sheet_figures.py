@@ -70,8 +70,9 @@ def make(studio, asset_id):
         if hashlib.sha256(raw).hexdigest() != asset["sha256"]: raise ValueError("The picture's saved bytes changed; no figure was made.")
         script_sha = hashlib.sha256(SCRIPT.read_bytes()).hexdigest(); identifier = figure_id(asset["sha256"], script_sha)
         if identifier in studio.jobs:
-            job = studio.jobs[identifier]
-            if studio.assets.get(job["outputs"][0]["asset_id"]).get("trashed_at"): raise ValueError("The 3D figure of this sheet is in the Bin. Restore it there to use it again.")
+            job = studio.jobs[identifier]; figure = next((item["asset_id"] for item in job.get("outputs") or [] if item.get("asset_id")), None)
+            if figure is None: raise ValueError("A record of this figure exists but could not be read. Inspect it before trying again: %s" % (studio.runs / identifier))
+            if studio.assets.get(figure).get("trashed_at"): raise ValueError("The 3D figure of this sheet is in the Bin. Restore it there to use it again.")
             return job
         started = time.time()
         with tempfile.TemporaryDirectory(prefix="studio-figure-") as scratch:

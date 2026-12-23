@@ -57,6 +57,7 @@ def views(image):
         if box[0].stop - box[0].start > image.height * .55: found.append((box[1].start, index, box))
     if len(found) != 3:
         raise SheetError(f'This needs three separate standing figures side by side: front, side and back. It found {len(found)}')
+    if any(box[1].stop - box[1].start > box[0].stop - box[0].start for _, _, box in found): raise SheetError('A figure here is wider than it is tall, so it is not standing')
     return [(pixels[box], mask[box] & (parts[box] == index)) for _, index, box in sorted(found, key=lambda item: item[0])]
 
 

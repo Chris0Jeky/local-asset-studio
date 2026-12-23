@@ -95,6 +95,8 @@ class FigureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not found"): sheet_figures.make(self.studio, None)
         source = self.picture(); figure = sheet_figures.make(self.studio, source["id"])["outputs"][0]["asset_id"]
         with self.assertRaisesRegex(ValueError, "Only a picture"): sheet_figures.make(self.studio, figure)
+        job = sheet_figures.make(self.studio, source["id"])
+        with patch.dict(job, outputs=[]), self.assertRaisesRegex(ValueError, "could not be read"): sheet_figures.make(self.studio, source["id"])
         with self.studio.assets.connection() as db: db.execute("UPDATE assets SET trashed_at=1 WHERE id=?", (figure,))
         with self.assertRaisesRegex(ValueError, "in the Bin. Restore it there"): sheet_figures.make(self.studio, source["id"])
 
