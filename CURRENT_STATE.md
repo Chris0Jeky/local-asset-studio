@@ -11,11 +11,16 @@
   recipes look (four files, 7.9 GB for TRELLIS.2). Nothing was downloaded; that is an owner decision.
 - **A run stopped from outside says so.** ComfyUI's `lf_spill_guard` interrupted a run while another program shared the card, and
   the Studio called it an execution error. It now says the run was stopped from outside and can be sent again.
-- **Scar trial, no button.** Twelve pictures of one invented woman, six ways, scored blind by two agents that did not know the method (24
+- **Scar trial.** Twelve pictures of one invented woman, six ways, scored blind by two agents that did not know the method (24
   looks per way). Counted right when mark, face and picture each scored 2 or 3 of 3: untouched 12, face crop edited in words with
   `flux-edit` and pasted back 22, marks removed and one line drawn by code 20, new picture with a face close-up as second reference 13,
   reference crop 9, the masked repair preset 5. The close-up prompts left out the eye colour, which cost that way points.
   Face boxes and eye points were set by hand.
+- **Only the part I mark.** The best way of that trial is now a choice in Make → Change a picture: drag a box, say the change, and
+  `app/part_edit.py` edits the box as a close-up and puts it back. Run for real four times on three of those pictures (RX 9070 XT,
+  primary ComfyUI, isolated Studio, no driver reset): 88.6, 77.6 and 69.2 s through the API, and 87 s from the page at 390 px with a reload in
+  the middle (job `648d3f69-96f3-4eb1-b73f-4a0b1d1bc9ab`, prompt `bfd28a72-ba26-4c34-b7d1-3176a0c6e99c`). Comparing pixels, nothing outside the box changed in the
+  first three. Two marks became one each time, but its angle and length still differ from picture to picture. The page said "About 15 s".
 
 ## Earlier: 22 December 2026
 

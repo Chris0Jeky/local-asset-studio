@@ -63,7 +63,7 @@ Under "From a picture you have", the goals take a picture instead of words. Choo
 
 | Goal | What it does |
 | --- | --- |
-| **Change a picture** | Changes one thing and keeps the rest. Say only the change, for example "replace her hat with a red Santa hat". For a small thing, such as a scar or an earring, choose **Only the part I mark** and drag a box over that part: everything outside the box stays exactly as it was. |
+| **Change a picture** | Changes one thing and keeps the rest. Say only the change, for example "replace her hat with a red Santa hat". For a small thing, such as a scar or an earring, choose **Only the part I mark** and drag a box over that part: nothing outside the box is redrawn. The page shows the close-up being put back; if that fails it says why and offers **Try again**. Pictures with see-through areas are refused. |
 | **Fix or upscale** | **Fix face**, **Fix hands and details** or **Upscale 2×**. |
 | **Restyle a picture** | Redraws the picture in another look, chosen by its picture or described in words. It keeps the character, pose, clothes and layout as far as the recipe can hold them. |
 | **Character in a new pose** | Takes a character picture and a pose, either a picture of the pose or a drawn stick figure. A stick figure carries the pose and nothing else. |
