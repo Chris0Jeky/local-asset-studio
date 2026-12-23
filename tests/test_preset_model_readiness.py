@@ -226,9 +226,9 @@ class PresetModelReadinessTests(unittest.TestCase):
     def test_one_health_pass_reuses_file_observations_across_presets(self):
         studio = self.studio(); from model_requirements import _presence
         observed = []
-        def observe(root, relative, cache):
-            observed.append(((str(root), relative) in cache))
-            return _presence(root, relative, cache)
+        def observe(root, relative, cache, extra):
+            before = len(cache); result = _presence(root, relative, cache, extra); observed.append(len(cache) == before)
+            return result
         presets = [dict(self.preset, id='first'), dict(self.preset, id='second')]
         with patch.object(studio, 'catalog', return_value={'presets': presets}), \
              patch('model_requirements._presence', side_effect=observe):
