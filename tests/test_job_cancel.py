@@ -310,6 +310,20 @@ class JobCancelTests(unittest.TestCase):
         studio.script = [("GET", "/history/ours", URLError("still down"))] * server.HISTORY_READ_STRIKES; studio._resume(job)
         self.assertEqual((job["status"], job["cancellation"]["state"]), ("uncertain", "unresolved"), "still unknown stays unresolved")
 
+    def test_interrupt_the_studio_never_sent_says_what_stopped_the_run_and_never_blames_the_recipe(self):
+        for card_full in (True, False):
+            with self.subTest(card_full=card_full):
+                studio = self.studio(); job = self.job(studio)
+                def reply():
+                    job["submissions"][-1]["gpu_memory"] = {"peak_shared_bytes": 2 ** 30 if card_full else 0, "spilled": card_full}
+                    return interrupted("ours")
+                studio.script = [("GET", "/queue", IDLE), ("POST", "/prompt", {"prompt_id": "ours"}), ("GET", "/history/ours", reply)]
+                with patch.object(studio, "_sample_gpu_memory"), patch.object(studio, "_settle_gpu_memory"), self.assertRaises(server.StudioError): studio._run(job)
+                self.assertEqual((job["status"], job["failure"]["kind"]), ("failed", "stopped_outside")); self.assertNoResubmission(studio)
+                self.assertNotIn("execution error", job["message"]); self.assertIn("did not cause an error", job["message"]); self.assertIn("run it again", job["message"])
+                self.assertEqual("graphics card was short of room" in job["message"], card_full)
+                self.assertEqual(self.state(studio, job)["failure"], job["failure"])
+
     def test_a_history_read_lost_while_verifying_a_delete_is_rechecked_on_the_next_pass(self):
         # #1159 review (Muse): a transient /history failure right after the delete leaves the request open, never refused.
         studio = self.studio(); job = self.job(studio)

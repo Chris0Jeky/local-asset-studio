@@ -94,6 +94,11 @@ class Handler(fixture.Handler):
                 away = data['action'] == 'trash'
                 card.update(trashed_at=1789228800 if away else None, usable=not away, unusable_reason='This character is put away. Restore it to use it.' if away else None)
             card['revision'] += 1; return self.json(card)
+        if self.path == '/api/figures':   # app/sheet_figures.py: a finished run in one answer, the same one for the same sheet
+            data = json.loads(self.rfile.read(length)); fixture.POSTS.append({'path': self.path, 'data': data})
+            job = JOBS.setdefault('figure-0', dict(id='figure-0', operation='sheet.figure.v1', status='completed', created_at=1789228800, preset_id='sheet-figure', controls={}, batch_count=1, message='3D figure built',
+                                                   parent_assets=[data['asset_id']], outputs=[dict(filename='figure.glb', asset_id='asset-0', media_type='3d')]))
+            return self.json({'job': job})
         if self.path == '/api/jobs':
             data = json.loads(self.rfile.read(length))
             if any(data.get('label', '').endswith(x) for x in FAIL_LABEL): return self.json({'error': 'Fixture refusal'}, 400)
@@ -866,6 +871,7 @@ def run(shots):
         # A reload restores the unsent mode from the tab's draft; a tampered draft or run falls back to the picture mode.
         page.reload(); page.wait_for_selector('#makeComposer,#makePictures'); page.wait_for_function('document.querySelector("#makeComposer")||document.querySelector("[data-make-pick]")')
         page.wait_for_selector('#makeSheetHint'); assert page.is_checked('#makePoseMode-sheet') and len(jobs()) == before + 1, 'the mode survives a draft reload; nothing is sent'
+        page.wait_for_load_state('networkidle')   # the restored draft is saved again once its picture is read; on a busy PC that write came after the tampering below
         page.evaluate('()=>{for(const k of Object.keys(sessionStorage))if(k.startsWith("studio.make.picture-draft")){const d=JSON.parse(sessionStorage.getItem(k));d.poseMode="bogus";sessionStorage.setItem(k,JSON.stringify(d))}}')
         page.reload(); page.wait_for_selector('#makePoseSlot'); page.wait_for_selector('#makePoseMode-picture'); assert page.is_checked('#makePoseMode-picture') and not page.locator('#makeSheetHint').count(), 'an unknown stored mode is refused'
         page.evaluate('(id)=>{const s=JSON.parse(localStorage.getItem("studio.make"));s.runs.find(r=>r.id===id).redo.poseMode="bogus";localStorage.setItem("studio.make",JSON.stringify(s))}', sheet_id)
@@ -875,6 +881,31 @@ def run(shots):
         # Change a picture still picks the edit recipe, not the sheet.
         page.locator('[data-make-goal="edit"]').click(); page.wait_for_selector('#makeF-change'); page.locator('#makeF-change').fill('a red scarf'); assert generate()[0]['preset_id'] == 'flux-edit'
         clicks['character-sheet'] = 3  # goal, Front side and back, Generate (no words typed)
+        # Picture to 3D from that sheet: Make it 3D stands beside its next steps, lands on the choice (the press looked dead before), and builds without a recipe.
+        source = next(a for a in fixture.ASSETS if a['id'] == 'asset-0'); kept = source.get('preset_id'); source['preset_id'] = 'character-sheet-klein-9b'
+        page.reload(); card = page.locator('[data-run="%s"]' % sheet_id); step = card.locator('.make-next>[data-make-from="mesh"][data-asset="asset-0"]'); step.wait_for(state='attached')
+        assert not card.locator('.make-polish-why').count(), 'a sheet does not list the fixes that can never run on it'
+        before = len(jobs()); step.scroll_into_view_if_needed(); top = page.evaluate('scrollY'); step.click(); page.wait_for_selector('#makeMeshMode-sheet')
+        page.wait_for_function('()=>{const r=document.querySelector("#makeComposer .make-step").getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight}')
+        assert page.is_checked('#makeMeshMode-sheet') and page.evaluate('document.activeElement.id') == 'makeMeshMode-sheet' and top > 0, 'the press moves to the step and its first choice'
+        for width, height in ((1280, 900), (390, 844)):
+            page.set_viewport_size({'width': width, 'height': height}); page.wait_for_timeout(200)
+            assert page.evaluate('document.documentElement.scrollWidth<=document.documentElement.clientWidth'), 'no sideways scroll at %d' % width
+            evidence_screenshot(page, path=str(shots / ('make-figure-%d.png' % width)))
+        page.set_viewport_size({'width': 1440, 'height': 900})
+        for _ in range(2): page.locator('#makeGenerate').click(); page.wait_for_function('document.querySelector("#makeStatus").textContent.startsWith("The figure is ready")&&!document.querySelector("#makeGenerate").disabled')
+        assert posted('/api/figures') == [{'asset_id': 'asset-0'}] * 2 and len(jobs()) == before, 'the figure is no ComfyUI job'
+        figure = page.locator('[data-run="figure-0"]'); assert figure.count() == 1, 'the same figure is one card'
+        assert figure.locator('a[download="figure.glb"]').get_attribute('href') == '/api/assets/asset-0/file' and 'Open the 3D model' in figure.inner_text(), figure.inner_text()
+        page.locator('label:has(#makeMeshMode-picture)').click(); page.locator('[data-make-redo="figure-0"]').click(); page.wait_for_function('document.querySelector("#makeMeshMode-sheet").checked')
+        page.locator('label:has(#makeMeshMode-picture)').click(); step.click(); page.wait_for_function('document.querySelector("#makeMeshMode-sheet").checked')   # the button under the sheet always opens the sheet way
+        # One picture whose 3D recipe cannot run: the way that works is offered, and it opens Front, side and back with nothing sent.
+        source['preset_id'] = kept; page.reload(); page.wait_for_load_state('networkidle'); goal('mesh', 'asset-0'); assert page.is_checked('#makeMeshMode-picture') and not page.locator('[data-make-sheet-first]').count()
+        page.evaluate('for(const p of catalog.presets)if(p.id==="trellis-auto-cutout"||p.continuation_capability?.operation==="image-to-3d")p.runtime_block="Its model files are gone."'); page.locator('label:has(#makeMeshMode-sheet)').click(); page.locator('label:has(#makeMeshMode-picture)').click()
+        assert page.locator('#makeGenerate').is_disabled(), page.locator('#makeWhy').inner_text()
+        page.locator('[data-make-sheet-first]').click(); page.wait_for_selector('#makeSheetHint'); assert page.is_checked('#makePoseMode-sheet') and len(jobs()) == before
+        page.reload(); page.wait_for_selector('#makePoseSlot'); page.locator('label:has([data-make-pose-mode="picture"])').click()
+        clicks['sheet to figure'] = 2  # Make it 3D, Generate
 
         history = browser.new_page(); history.on('pageerror', lambda e: errors.append(str(e)))
         def read_run(route):
