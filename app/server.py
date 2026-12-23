@@ -64,6 +64,7 @@ import pose_guide
 import sheet_figures
 import tiles
 import parallax
+import part_edit
 import region_repair
 import looks
 import review_media
@@ -529,7 +530,7 @@ class Studio:
         self.require_worker()
         if not isinstance(payload, dict): raise StudioError("JSON object required")
         classification = privacy_scope.normalize(payload.get('privacy','regular'))
-        if classification == 'private' and any(payload.get(key) is not None for key in ('tile','parallax','project_id')):
+        if classification == 'private' and any(payload.get(key) is not None for key in ('tile','parallax','part_edit','project_id')):
             raise StudioError('This project workflow does not yet support private creations. Use an ordinary image recipe.')
         preset = self.preset(payload.get("preset_id")); graph, graph_path = self.graph_for(preset)
         if classification == 'private' and preset.get('modality','image') != 'image':
@@ -632,6 +633,7 @@ class Studio:
         continuation.validate(self, payload, preset, graph)
         tiles.validate(self, payload, preset, graph, batch)
         parallax.validate(self, payload, preset, graph, batch)
+        part_edit.validate(self, payload, preset, graph, batch)
         if _stage_reference_inputs: self.ensure_reference_inputs(graph,classification)
         if classification == 'private':
             for node in graph.values():
@@ -978,6 +980,7 @@ class Studio:
         if payload.get("continuation") is not None: job["continuation"] = copy.deepcopy(payload["continuation"])
         if payload.get("tile") is not None: job["tile"] = copy.deepcopy(payload["tile"])
         if payload.get("parallax") is not None: job["parallax"] = copy.deepcopy(payload["parallax"])
+        if payload.get("part_edit") is not None: job["part_edit"] = copy.deepcopy(payload["part_edit"])
         job["references"] = preset.get("_prepared_references", [])
         job["provenance"] = Studio._provenance(self, preset, graph, job["references"])
         job["comfy_root"] = str(self.comfy_root); job["comfy_url"] = self.comfy_url
@@ -1004,7 +1007,7 @@ class Studio:
         return data
 
     def public(self, job):
-        allowed = ("id", "status", "created_at", "preset_id", "preset_name", "controls", "batch_count", "prompt_ids", "submissions", "outputs", "message", "failure", "parent_assets", "references", "project_id", "started_at", "finished_at", "elapsed_seconds", "tracking_disposition", "preparation", "continuation", "abandonment", "label", "cancellation", "commit_releases", "host_commit_windows", "tile", "tile_finish", "parallax", "parallax_finish")
+        allowed = ("id", "status", "created_at", "preset_id", "preset_name", "controls", "batch_count", "prompt_ids", "submissions", "outputs", "message", "failure", "parent_assets", "references", "project_id", "started_at", "finished_at", "elapsed_seconds", "tracking_disposition", "preparation", "continuation", "abandonment", "label", "cancellation", "commit_releases", "host_commit_windows", "tile", "tile_finish", "parallax", "parallax_finish", "part_edit", "part_finish")
         result = {k: job.get(k) for k in allowed}
         if job.get('privacy') == 'private': result['privacy']='private'
         if job.get('look') is not None: result['look'] = job['look']
@@ -1284,7 +1287,7 @@ class Studio:
                 "batch_count": job["batch_count"], "created_at": job["created_at"],
                 "workflow": job["graph"], "submissions": job.get("submissions", []),
                 "outputs": job.get("outputs", []), "parent_assets": job.get("parent_assets", []), "references": job.get("references", []),
-                "preparation": job.get("preparation"), "native_recipe": job.get('native_recipe'), "continuation": job.get("continuation"), "tile": job.get("tile"), "tile_receipt": job.get("tile_receipt"), "parallax": job.get("parallax"), "parallax_receipt": job.get("parallax_receipt"),
+                "preparation": job.get("preparation"), "native_recipe": job.get('native_recipe'), "continuation": job.get("continuation"), "tile": job.get("tile"), "tile_receipt": job.get("tile_receipt"), "parallax": job.get("parallax"), "parallax_receipt": job.get("parallax_receipt"), "part_edit": job.get("part_edit"), "part_receipt": job.get("part_receipt"),
                 **({'provenance': job['provenance']} if job.get('provenance') else {})}
 
     def i2v_diagnostic(self, job_id):
@@ -1310,7 +1313,7 @@ class Studio:
             if not re.fullmatch('[0-9a-f]{32}',identifier):raise StudioError('Invalid native project identity')
             base=(self.experiments/'projects'/identifier).resolve()
             return inside(base,base/output['native_path'])
-        if (job or {}).get('operation') in (tiles.OPERATION,parallax.OPERATION,sheet_figures.OPERATION):
+        if (job or {}).get('operation') in (tiles.OPERATION,parallax.OPERATION,sheet_figures.OPERATION,part_edit.OPERATION):
             base=(self._job_directory(job['id'])).resolve()
             return inside(base,base/output['run_file'])
         if (job or {}).get('operation')=='asset.import':
@@ -1725,6 +1728,7 @@ class Studio:
             if job.get("continuation") is not None: recipe["continuation"] = job["continuation"]
             if job.get("tile") is not None: recipe["tile"] = job["tile"]
             if job.get("parallax") is not None: recipe["parallax"] = job["parallax"]
+            if job.get("part_edit") is not None: recipe["part_edit"] = job["part_edit"]
             self._write_json_atomic(directory / "recipe.json", recipe)
             state = {k:v for k,v in job.items() if k != "graph"}
             if durable:   # #1459: restart (_load_jobs) reads workflow.json and state.json; both must survive an OS crash at the marker and receipt
@@ -2078,7 +2082,7 @@ class Studio:
             if key in data and not isinstance(data[key], dict): raise ValueError(f"Invalid {key}")
         for key in ('comfy_root', 'comfy_url', 'operation', 'project_id', 'preset_name'):
             if key in data and not isinstance(data[key], str): raise ValueError(f"Invalid {key}")
-        output_key = {'asset.import': 'uploaded_file', tiles.OPERATION: 'run_file', parallax.OPERATION: 'run_file', sheet_figures.OPERATION: 'run_file',
+        output_key = {'asset.import': 'uploaded_file', tiles.OPERATION: 'run_file', parallax.OPERATION: 'run_file', sheet_figures.OPERATION: 'run_file', part_edit.OPERATION: 'run_file',
                       'native.articulated-prop.v1': 'native_path', 'native.av-preview.v1': 'native_path', 'native.voice-baseline.v1': 'native_path',
                       'native.procedural-asset.v1': 'native_path'}.get(data.get('operation'))
         if output_key and any(not isinstance(output.get(output_key), str) for output in data.get('outputs', [])): raise ValueError(f"Invalid output {output_key}")
@@ -2632,6 +2636,7 @@ class Studio:
                 continuation.validate(self, job, preset, graph, check_runtime=True)
                 tiles.validate(self, job, preset, graph, job["batch_count"], check_runtime=True)
                 parallax.validate(self, job, preset, graph, job["batch_count"], check_runtime=True)
+                part_edit.validate(self, job, preset, graph, job["batch_count"], check_runtime=True)
                 wan_capacity.enforce(graph)
                 reading=self._pre_submit_commit_check(job, preset, graph, i)
             except (StudioError, ValueError, OSError) as exc:
@@ -2686,6 +2691,7 @@ class Studio:
         job["status"] = "completed"; job["message"] = "Complete"
         if job.get('gpu_spill'): job["message"] = self.spill_message(job)
         job['finished_at']=time.time();job['elapsed_seconds']=job['finished_at']-job['started_at'];self._save_outcome(job)
+        part_edit.finish_after_run(self, job)
         tiles.finish_after_run(self, job)   # deterministic Pillow steps on a completed seam repaint; never a generation
         parallax.finish_after_run(self, job)   # bounded CPU handoff; the next generation does not wait for layer splitting
 
@@ -2898,6 +2904,7 @@ class Studio:
             message = prior_message if status == prior_status and prior_message else "Reconciled from retained receipts: " + message
         job["status"] = status; job["message"] = message
         self._save_outcome(job)
+        part_edit.finish_after_run(self, job)
         tiles.finish_after_run(self, job)
         parallax.finish_after_run(self, job)
 
@@ -3487,6 +3494,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/tiles/prepare": return self._json(201, tiles.prepare(self.studio, self._body_object()))
             if self.path == "/api/tiles/finish":
                 job = tiles.finish(self.studio, self._body_object().get("job_id")); return self._json(200, {"job": self.studio.public(job)})
+            # Change only one part: prepare stores the close-up of the owner's box; the finished picture follows the run by itself.
+            if self.path == "/api/part/prepare": return self._json(201, part_edit.prepare(self.studio, self._body_object()))
             # A front, side and back sheet becomes a 3D figure on the processor; no model files, no queue.
             if self.path == "/api/figures":
                 job = sheet_figures.make(self.studio, self._body_object().get("asset_id")); return self._json(200, {"job": self.studio.public(job)})
