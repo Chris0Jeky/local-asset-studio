@@ -545,7 +545,9 @@ def run(shots):
         assert page.locator('.make-part-box').is_visible() and not page.locator('#makeGenerate').is_disabled(); shot('goal-edit-part', '#makePartPick')
         drag(.5, .5, .5, .5); assert page.locator('#makeGenerate').is_disabled() and page.locator('#makeBox').input_value() == '' and not page.locator('.make-part-box').is_visible(), 'a click is no box'
         page.locator('.make-part summary').click(); page.locator('#makeBox').fill('10, 20, 210, 220'); page.locator('#makeBox').press('Tab'); assert page.locator('.make-part-box').is_visible()
-        page.locator('#makeF-change').fill('one thin red scar'); job = generate()[0]
+        page.locator('#makeF-change').fill('one thin red scar'); page.reload(); page.wait_for_selector('#makePartPick img')
+        assert (page.locator('#makeBox').input_value(), page.locator('#makeF-change').input_value()) == ('10,20,210,220', 'one thin red scar'), 'a reload keeps the marked part'
+        job = generate()[0]
         assert posted('/api/part/prepare') == [{'asset_id': 'asset-1', 'box': [10, 20, 210, 220]}], posted('/api/part/prepare')
         assert job['part_edit']['box'] == [10, 20, 210, 220] and 'continuation' not in job and job['parent_assets'] == ['asset-1'] and job['batch_count'] == 1, job
         assert {k: job['controls'][k] for k in ('reference', 'width', 'height')} == {'reference': UPLOAD, 'width': 1024, 'height': 1024} and 'one thin red scar' in job['controls']['positive'] and '{' not in job['controls']['positive'] and '[' not in job['controls']['positive'], job

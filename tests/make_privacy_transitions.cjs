@@ -11,7 +11,7 @@ function fixture({scene=false,mode='throw'}={}){
   const field={value:scene?TEXT:''},warning={hidden:true,textContent:''};
   const state={goal:scene?'character':'edit',look:scene?'look':null,pick:scene?null:{id:'asset-1',workspace_id:'1'.repeat(32),privacy:'regular'},form:scene?{}:{change:TEXT},pose:null,
     runs:[],characters:[],review:{},polish:{},queries:{},openers:new Set(),tune:{},sweeps:{}};
-  const context={Map,Set,JSON,structuredClone,console,localStorage,sessionStorage,state,GOALS:[{id:'edit',intent:'edit'},{id:'character',looks:['look']}],POLISH:{face:'Face'},
+  const context={Map,Set,JSON,structuredClone,console,localStorage,sessionStorage,state,GOALS:[{id:'edit',intent:'edit'},{id:'character',looks:['look']}],POLISH:{face:'Face'},boxOf:v=>v||null,
     view:{dataset:{},addEventListener(){}},q:s=>s==='#makeScene'?(scene?field:null):s==='#makeDraftWarning'?warning:nodes.get(s)||null,
     window:{StudioPrivacy:{creation:()=>privacy,scope:()=>scope}},document:{addEventListener:(name,listener)=>events.set(name,listener)},PE:()=>null,
     TUNES:'studio.make.tune',savedTunes:{},timers:new Map(),planning:new Set(),clearTimeout(){},clearCharForms(){},readSavedRuns:()=>[],restoredRuns:false,savedRuns:[],

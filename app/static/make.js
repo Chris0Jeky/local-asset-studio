@@ -1358,7 +1358,7 @@
   function focusScene(){q('#makeComposer .make-step')?.scrollIntoView({block:'nearest'});q('#makeScene')?.focus({preventScroll:true});}
   view.addEventListener('pointerdown',e=>{const pick=e.target.closest('#makePartPick'),img=pick?.querySelector('img');if(!img?.naturalWidth||e.button||state.busy)return;e.preventDefault();partDrag={img,from:partAt(img,e)};pick.setPointerCapture?.(e.pointerId);});
   view.addEventListener('pointermove',e=>{if(partDrag)drawPart(partBox(e));});
-  view.addEventListener('pointerup',e=>{if(!partDrag)return;const box=partBox(e),live=partDrag.img.isConnected;partDrag=null;if(live)setPart(box[2]-box[0]>=32&&box[3]-box[1]>=32?box:null);});
+  view.addEventListener('pointerup',e=>{if(!partDrag)return;const box=partBox(e),live=partDrag.img.isConnected;partDrag=null;if(live)setPart(box[2]-box[0]>=32&&box[3]-box[1]>=32?box:null);rememberDraft();});   // a finger drag ends without a click
   view.addEventListener('pointercancel',()=>{partDrag=null;drawPart();});
   view.addEventListener('input',e=>{const t=e.target;if(t.id==='makeLoraSearch'){const box=q('#makeLoraChoices'),look=current();if(box&&look)box.innerHTML=loraCards(look,t.value);return;}if(t.closest('#makeTune')){tuneInput(t);return;}if(t.closest('#makeSweep')){sweepInput(t);return;}
     if(t.dataset.makeField){state.form[t.dataset.makeField]=t.value;t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');settleMissing();if(t.tagName==='SELECT')void goalEstimate(goal(),goalRoute(goal()));return;}
@@ -1496,7 +1496,7 @@
     const pose=state.poseMode==='sheet'?null:state.pose?.asset?{asset:draftAsset(state.pose.asset)}:state.pose?.figure?{figure:state.pose.figure,mirror:!!state.pose.mirror}:null;
     const scene=q('#makeScene')?.value||'';
     return{version:1,privacy,goal:state.goal,look:state.look,source:draftAsset(state.pick),form:Object.fromEntries(DRAFT_FIELDS.filter(k=>typeof state.form[k]==='string').map(k=>[k,state.form[k].slice(0,2000)])),
-      pose,poseMode:state.poseMode,poseRoute:state.poseRoute,styleLook:state.styleLook,styleWords:!!state.styleWords,fix:state.fix,scene:scene.slice(0,1000)};
+      pose,poseMode:state.poseMode,poseRoute:state.poseRoute,styleLook:state.styleLook,styleWords:!!state.styleWords,fix:state.fix,part:!!state.part,box:boxOf(state.box),meshMode:state.meshMode,scene:scene.slice(0,1000)};
   }
   const hasDraft=d=>!!(d?.source||d?.scene||Object.values(d?.form||{}).some(v=>v.trim()));
   const pageDrafts=new Map(),pageScenes=new Map(),pageTunes=new Map();
@@ -1542,6 +1542,7 @@
     state.poseMode=['picture','figure','sheet'].includes(d.poseMode)?d.poseMode:'picture';state.poseRoute=['copy','scene','depth'].includes(d.poseRoute)?d.poseRoute:'copy';
     state.pose=d.pose?.asset?{asset:draftAsset(d.pose.asset)}:PE()?.PRESETS?.some(p=>p.id===d.pose?.figure)?{figure:d.pose.figure,mirror:!!d.pose.mirror}:null;
     state.styleLook=safeId(d.styleLook);state.styleWords=!!d.styleWords;state.fix=POLISH[d.fix]?d.fix:'face';
+    state.part=!!d.part;state.box=boxOf(d.box);state.meshMode=['sheet','picture'].includes(d.meshMode)?d.meshMode:null;
     if(typeof d.scene==='string')writeScene(d.scene.slice(0,1000),d.goal,d.privacy);
   }
   async function restoreDraft(d,epoch=privacyEpoch,revision=draftRevision){
