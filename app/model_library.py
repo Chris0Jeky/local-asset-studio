@@ -13,6 +13,7 @@ from urllib.request import Request
 from download_contracts import InstallLease, asset_id as checked_id, download_source_provider, file_identity, open_download as urlopen, publish_verified, sha256, relative_model_path, validate_pins, validate_response
 
 from studio_workflow.model_contracts import FOLDERS, SUFFIXES
+import extra_model_paths
 INSTALL_SUFFIX = ".safetensors"
 RESERVE_BYTES = 20 * 1024**3
 
@@ -76,6 +77,13 @@ class ModelLibrary:
             raise ValueError("Model destination is outside a supported model folder")
         return target
 
+    def extra(self): return extra_model_paths.folders(self.comfy)[0]
+
+    def elsewhere(self, asset, extra=None):
+        """The pinned file in a folder ComfyUI also reads, when the main folder has none; else None."""
+        found = None if self.locate(asset).exists() else extra_model_paths.find(self.extra() if extra is None else extra, relative_model_path(asset["file"]).as_posix())
+        return found and found[0]
+
     def destination(self, asset):
         """The install target. Pin-only kinds (.pt/.pth/.gguf/.onnx) are refused here."""
         target = self.locate(asset)
@@ -83,7 +91,7 @@ class ModelLibrary:
             raise ValueError("Automatic installation supports safetensors weights only")
         return target
 
-    def install_block(self, asset, present=None):
+    def install_block(self, asset, present=None, extra=None):
         """Why automatic installation is unavailable for this pin, or None when it is.
 
         A missing file with no curated URL can only fail deep inside _download, after a
@@ -95,6 +103,8 @@ class ModelLibrary:
             return f'Select the {backend} backend explicitly before installing or verifying this model (active: {self.backend_id}).'
         try:target=self.destination(asset)
         except ValueError as exc:return str(exc)
+        moved=self.elsewhere(asset,extra)
+        if moved:return extra_model_paths.note(moved)   # installing would fetch a second copy
         if present is None:present=target.is_file()
         if not present:
             try:download_source_provider(asset.get('url') or '')
@@ -145,7 +155,7 @@ class ModelLibrary:
         finally:temp.unlink(missing_ok=True)
         return state
 
-    def _snapshot_row(self, asset):
+    def _snapshot_row(self, asset, extra=None):
         validate_pins(asset)   # a malformed pin (bad file, missing bytes or sha256) is refused on its own row
         item = dict(asset)
         try: path = self.locate(asset)
@@ -158,8 +168,9 @@ class ModelLibrary:
             item.update(path=str(shown), present=shown.is_file(), size_matches=False, verified=False, verification='linked-path-refused',
                         installable=False, install_note=LINKED_ROW_NOTE, download=receipt if isinstance(receipt, dict) else {})
             return item
+        moved = self.elsewhere(asset, extra); path = moved or path
         present = path.is_file()
-        blocked = self.install_block(asset, present)
+        blocked = self.install_block(asset, present, extra)
         checked_id(asset['id'])
         receipt = load(self.state / (asset["id"] + ".json"), {})
         if not isinstance(receipt,dict):receipt={}
@@ -172,13 +183,14 @@ class ModelLibrary:
                   else 'pin-only-manual-verification' if blocked else 'explicit-reverification-required')
         item.update(path=str(path), present=present, size_matches=matches, verified=verified,
                     verification=reason, installable=blocked is None, install_note=blocked, download=receipt)
+        if moved: item.update(elsewhere=str(moved), installable=False, install_note=extra_model_paths.note(moved))
         return item
 
     def snapshot(self):
-        manifest = self.manifest()
+        manifest = self.manifest(); extra, extra_problem = extra_model_paths.folders(self.comfy)
         assets = []
         for asset in manifest.get("assets", []):
-            try: assets.append(self._snapshot_row(asset))
+            try: assets.append(self._snapshot_row(asset, extra))
             except (KeyError, TypeError, ValueError) as exc:
                 assets.append(dict(asset, status="invalid_pin", path="", present=False, size_matches=False, verified=False,
                                    verification="invalid-pin", installable=False, download={},
@@ -192,10 +204,22 @@ class ModelLibrary:
                     try:size=path.stat().st_size
                     except FileNotFoundError:continue   # deleted between the scan and the stat; any other error stays loud
                     inventory.append({"file": path.relative_to(self.models).as_posix(), "bytes": size, "folder": path.relative_to(self.models).parts[0]})
+        listed = {item["file"] for item in inventory}
+        for folder, bases in extra.items():
+            for base in bases:
+                if base.resolve().is_relative_to(self.models): continue   # a checkout that points back at this library
+                for path in base.rglob("*"):
+                    file = folder + "/" + path.relative_to(base).as_posix()
+                    if file in listed or path.suffix.lower() not in SUFFIXES: continue
+                    try:
+                        if not path.is_file(): continue
+                        size = path.stat().st_size
+                    except OSError: continue
+                    listed.add(file); inventory.append({"file": file, "bytes": size, "folder": folder, "elsewhere": str(path)})
         disk = shutil.disk_usage(self.models if self.models.exists() else self.root)
         return {"assets": assets, "collections": manifest.get("collections", []), "folders": folders,
                 "inventory": inventory, "storage": {"free_bytes": disk.free, "total_bytes": disk.total, "reserve_bytes": RESERVE_BYTES},
-                "model_root": str(self.models), "backend_id": self.backend_id}
+                "extra_folders_problem": extra_problem, "model_root": str(self.models), "backend_id": self.backend_id}
 
     def _validated_asset(self, asset_id):
         asset=self.asset(asset_id);self.destination(asset)

@@ -325,17 +325,6 @@ Three characterful directions were made with the Studio's own presets on the sam
   - Why an agent may not decide: Art direction and taste are the owner's; agents judge defects only and never accept art.
   - Source: `decisions/las-art-direction-1923.json`
 
-## 3D model files (23 December 2026) - open
-
-- [ ] **las-trellis-files-20261223: Local Asset Studio: download the missing 3D model files (7.9 GB) again?**
-  - (a) Download them again (recommended): An agent downloads the four pinned files (7.9 GB) through Models and setup, checks their hashes and makes one real model as proof.
-    + Objects and characters from a single picture work again; - 7.9 GB; C: has 71 GB free and G: 95 GB
-  - (b) Leave them out: Nothing is downloaded. One picture to 3D stays blocked and says which files are missing; character sheets still become simple figures.
-    + No disk use; - No 3D from one picture, no 3D objects
-  - Why: It is a feature of the Studio that worked before, and the files are small next to the free space.
-  - Why an agent may not decide: The files were removed from the disk at some point, maybe on purpose, and earlier work in this wave was told not to download anything. Whether to spend the disk space again is the owner's choice.
-  - Source: `decisions/las-trellis-files-20261223.json`
-
 ## Things to glance at when convenient (not blockers)
 
 [docs/OWNER-REVIEW-QUEUE.md](docs/OWNER-REVIEW-QUEUE.md) lists the design defaults, copy changes and small decisions agents made on your behalf. Each row has a place to acknowledge or object. Nothing there blocks work.

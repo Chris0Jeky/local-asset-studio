@@ -7,8 +7,10 @@
   invented character (a lighthouse keeper) went from words to a sheet to a 99,120-triangle, 3.8 MB figure, 6.3 s after the press on a
   busy PC. It imported and rendered in Blender 5.4 and Godot 4.7.2, inspected by an agent only. Limits: hands are lumps, a second
   ear shows beside the face from some angles, no rig, and one drawn side is used for both.
-- **One picture to 3D cannot run here now.** The TRELLIS.2 and Hunyuan model files are no longer on this PC's disks where the
-  recipes look (four files, 7.9 GB for TRELLIS.2). Nothing was downloaded; that is an owner decision.
+- **Models on another drive count as present.** Twenty-four model files (147 GB, TRELLIS.2 and Hunyuan among them) were moved to
+  `H:/ComfyUI-models` on 3 December 2026. ComfyUI reads them there through `extra_model_paths.yaml`; the Studio looked only in `ComfyUI/models`
+  and called them missing, and an earlier entry of this file wrongly said they were gone. The Studio now reads the same list
+  (`app/extra_model_paths.py`): all 24 are listed with their path, and Install refuses to fetch a second copy.
 - **A run stopped from outside says so.** ComfyUI's `lf_spill_guard` interrupted a run while another program shared the card, and
   the Studio called it an execution error. It now says the run was stopped from outside and can be sent again.
 - **Scar trial.** Twelve pictures of one invented woman, six ways, scored blind by two agents that did not know the method (24

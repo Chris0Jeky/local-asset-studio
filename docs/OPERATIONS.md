@@ -218,6 +218,10 @@ appears only when the existing installer explicitly supports that pin and the se
 pin-only or unsourced dependencies explain the manual/source-review path instead. File presence is
 not a content-hash, model-compatibility or creative-acceptance claim.
 
+A model may also live on another drive. ComfyUI reads the folders listed in `extra_model_paths.yaml` beside its `main.py`, and
+the Studio looks there too (`app/extra_model_paths.py`): the file counts as present, Models & setup shows its full path, and the
+Studio never installs, copies or deletes there. The main folder's copy wins. A list that cannot be read is named on the page.
+
 Three standard-library scripts put a weight into the configured ComfyUI folders. None starts ComfyUI or the
 studio. The HF/Civitai acquisition scripts download named resources, retain failed `.part` transfers, and
 append their receipts to `.runtime/downloads/receipts.json`. Browser intake instead creates an independent

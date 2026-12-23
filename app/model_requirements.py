@@ -10,6 +10,7 @@ import stat
 
 from download_contracts import relative_model_path, validate_pins
 from model_library import FOLDERS, SUFFIXES
+import extra_model_paths
 
 from studio_workflow.model_contracts import ANNOTATOR_SELECTIONS, MODEL_INPUT_FOLDERS
 
@@ -71,8 +72,8 @@ def cached_pin_mismatch(asset, stamp, record):
     return pin_mismatch(asset, size, record['sha256'] if fresh else None, digest_unavailable=unavailable)
 
 
-def _presence(root, relative, observations):
-    key = (str(root), relative)
+def _presence(root, relative, observations, extra=(None, None)):
+    folders, problem = extra[0] or {}, extra[1]; key = (str(root), relative, tuple(map(str, folders.get(relative.split('/')[0], []))))
     if key not in observations:
         target = root / relative
         try:
@@ -87,16 +88,19 @@ def _presence(root, relative, observations):
             except FileNotFoundError: info = None
             present = info is not None and stat.S_ISREG(info.st_mode) and info.st_size > 0
             occupied = info is not None
+            moved = None if occupied else extra_model_paths.find(folders, relative)
             note = ('File present; content and runtime compatibility are separate checks.' if present else
                     'Destination is occupied by an empty or non-regular entry; inspect it before choosing a replacement.' if occupied else
                     'Missing file; place it in the indicated folder.')
+            if moved: path, info, present, occupied = moved[0].resolve(), moved[1], True, True; note = extra_model_paths.note(moved[0])
+            elif problem and not occupied: note += ' ' + problem + '.'
             observations[key] = (str(path), present, note, occupied, (info.st_size, info.st_mtime_ns) if present else None)
         except (OSError, ValueError) as exc:
             observations[key] = (None, None, 'File availability unknown: ' + str(exc)[:250], None, None)
     return observations[key]
 
 
-def requirements(library, preset, graph, model_root, *, assets=None, observations=None, fingerprints=None):
+def requirements(library, preset, graph, model_root, *, assets=None, observations=None, fingerprints=None, extra=(None, None)):
     """Project exact paths, cheap presence and existing installer policy. Never write, never hash.
 
     `fingerprints` is production preflight's digest cache; it is read, never refreshed."""
@@ -120,7 +124,7 @@ def requirements(library, preset, graph, model_root, *, assets=None, observation
                'path': None, 'present': None, 'occupied': None, 'asset_id': None, 'source': None,
                'installable': False, 'install_note': error, 'note': error, 'pin_mismatch': None}
         if relative is not None:
-            row['path'], row['present'], row['note'], row['occupied'], stamp = _presence(root, relative, observations)
+            row['path'], row['present'], row['note'], row['occupied'], stamp = _presence(root, relative, observations, extra)
             pins = known.get(path_key(relative), [])
             if len(pins) == 1:
                 asset = pins[0]; row.update(asset_id=asset.get('id'), source=asset.get('source'))
@@ -131,7 +135,7 @@ def requirements(library, preset, graph, model_root, *, assets=None, observation
                     validate_pins(asset)
                     if row['present'] is None or row['occupied'] is True and row['present'] is False: blocked = row['note']
                     elif root != library.models.resolve(): blocked = 'Select the matching backend explicitly before using its model installer.'
-                    else: blocked = library.install_block(asset, row['present'])
+                    else: blocked = library.install_block(asset, row['present'], extra[0])
                 except (ValueError, OSError) as exc: blocked = str(exc)
                 row.update(installable=blocked is None, install_note=blocked)
             else:

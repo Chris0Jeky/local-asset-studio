@@ -65,6 +65,7 @@ import sheet_figures
 import tiles
 import parallax
 import part_edit
+import extra_model_paths
 import region_repair
 import looks
 import review_media
@@ -1292,7 +1293,7 @@ class Studio:
         # Advisory evidence: no fault here may block job creation, so anything unexpected becomes an explicit unavailable marker.
         try:
             assets = self.library.manifest().get('assets', []); rows = self.preset_requirements(preset, graph, assets=assets, fingerprints=self.model_fingerprints())
-            return recipe_provenance.build((self.build or {}).get('sha'), preset.get('backend_id', 'primary'), rows, assets, self.library.models, references)
+            return recipe_provenance.build((self.build or {}).get('sha'), preset.get('backend_id', 'primary'), rows, assets, [self.library.models, *(base.resolve() for bases in self.library.extra().values() for base in bases)], references)
         except Exception as exc: return {'unavailable': 'model identity unavailable: ' + (type(exc).__name__ + ': ' + str(exc))[:200]}
 
     def export_recipe(self, job):
@@ -1590,7 +1591,7 @@ class Studio:
                     raise StudioError('Cannot resolve required model: ' + requirement['file'] + ' — ' + requirement.get('note', 'Inspect the declared location'))
                 if requirement.get('present') is not True: raise StudioError('Required model is unavailable: ' + requirement['file'])
                 path=Path(requirement['path']).resolve()
-                if not path.is_relative_to(self.library.models) or not path.is_file():raise StudioError('Required model is unavailable: '+requirement['file'])
+                if not (path.is_relative_to(self.library.models) or extra_model_paths.within(self.library.extra(),path)) or not path.is_file():raise StudioError('Required model is unavailable: '+requirement['file'])
                 stat=path.stat();key=str(path);record=cache.get(key,{})
                 pin=pins.get(requirement.get('asset_id'))
                 if pin and path_key(pin.get('file', ''))!=path_key(requirement['file']): pin=None
@@ -2288,10 +2289,10 @@ class Studio:
 
     def preset_requirements(self, preset, graph, *, assets=None, observations=None, fingerprints=None):
         from model_requirements import requirements
-        model_root = self.library.models
+        model_root = self.library.models; comfy = self.library.comfy
         if hasattr(self, 'backends'):
-            model_root = self.backends.models_root(self.backends.profiles[preset.get('backend_id', 'primary')])
-        return requirements(self.library, preset, graph, model_root, assets=assets, observations=observations, fingerprints=fingerprints)
+            profile = self.backends.profiles[preset.get('backend_id', 'primary')]; model_root = self.backends.models_root(profile); comfy = profile['root']
+        return requirements(self.library, preset, graph, model_root, assets=assets, observations=observations, fingerprints=fingerprints, extra=extra_model_paths.folders(comfy))
 
     def inspect_workflow(self, payload):
         data = payload.get("workflow") if isinstance(payload, dict) else None

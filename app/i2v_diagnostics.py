@@ -22,6 +22,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 
+import extra_model_paths
+
 
 DEFAULT_SAMPLE_FRAMES = (0, 1, 4, 8, 16, 32, 48, 64, 80)
 MODEL_SUFFIXES = {".safetensors", ".gguf", ".pt", ".pth", ".onnx"}
@@ -447,7 +449,7 @@ def model_records(studio, graph, directory: Path):
     for entry in manifest.get("assets", []):
         if isinstance(entry, dict) and isinstance(entry.get("file"), str):
             pins[entry["file"]] = entry
-    records, seen = [], set()
+    records, seen = [], set(); extra = extra_model_paths.folders(getattr(studio, "comfy_root", ""))[0]
     for node in graph.values():
         inputs = node.get("inputs") or {}
         for field, value in inputs.items():
@@ -459,6 +461,7 @@ def model_records(studio, graph, directory: Path):
                 continue
             seen.add(relative)
             path = (Path(getattr(studio, "comfy_root", "")) / "models" / relative).resolve()
+            if not path.exists(): path = (extra_model_paths.find(extra, relative) or (path,))[0]
             pin = pins.get(relative) or next((entry for key, entry in pins.items() if Path(key).name == Path(value).name), None)
             identity = _cached_file_hash(path, cache, require_current=pin is not None)
             expected_bytes = pin.get("bytes") if pin else None
