@@ -899,7 +899,7 @@ def run(shots):
         assert figure.locator('a[download="figure.glb"]').get_attribute('href') == '/api/assets/asset-0/file' and 'Open the 3D model' in figure.inner_text(), figure.inner_text()
         page.locator('label:has(#makeMeshMode-picture)').click(); page.locator('[data-make-redo="figure-0"]').click(); page.wait_for_function('document.querySelector("#makeMeshMode-sheet").checked')
         # One picture whose 3D recipe cannot run: the way that works is offered, and it opens Front, side and back with nothing sent.
-        source['preset_id'] = kept; page.reload(); goal('mesh'); assert page.is_checked('#makeMeshMode-picture') and not page.locator('[data-make-sheet-first]').count()
+        source['preset_id'] = kept; page.reload(); page.wait_for_load_state('networkidle'); goal('mesh', 'asset-0'); assert page.is_checked('#makeMeshMode-picture') and not page.locator('[data-make-sheet-first]').count()
         page.evaluate('for(const p of catalog.presets)if(p.id==="trellis-auto-cutout"||p.continuation_capability?.operation==="image-to-3d")p.runtime_block="Its model files are gone."'); page.locator('label:has(#makeMeshMode-sheet)').click(); page.locator('label:has(#makeMeshMode-picture)').click()
         assert page.locator('#makeGenerate').is_disabled(), page.locator('#makeWhy').inner_text()
         page.locator('[data-make-sheet-first]').click(); page.wait_for_selector('#makeSheetHint'); assert page.is_checked('#makePoseMode-sheet') and len(jobs()) == before
