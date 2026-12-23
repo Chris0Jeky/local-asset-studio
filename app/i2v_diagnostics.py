@@ -22,8 +22,6 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 
-import extra_model_paths
-
 
 DEFAULT_SAMPLE_FRAMES = (0, 1, 4, 8, 16, 32, 48, 64, 80)
 MODEL_SUFFIXES = {".safetensors", ".gguf", ".pt", ".pth", ".onnx"}
@@ -449,6 +447,7 @@ def model_records(studio, graph, directory: Path):
     for entry in manifest.get("assets", []):
         if isinstance(entry, dict) and isinstance(entry.get("file"), str):
             pins[entry["file"]] = entry
+    import extra_model_paths   # here, because this module is also loaded alone, without the app folder on the path
     records, seen = [], set(); extra = extra_model_paths.folders(getattr(studio, "comfy_root", ""))[0]
     for node in graph.values():
         inputs = node.get("inputs") or {}
