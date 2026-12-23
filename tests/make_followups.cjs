@@ -416,6 +416,7 @@ test('the slow-state hint needs a well-measured usual time and a large overrun, 
   const {slowRun}=clockHarness([]),job={status:'running',started_at:1000},high={estimate_seconds:60,confidence:'high'};
   assert.equal(slowRun(job,high,1000+170),false,'under usual+120 s');
   assert.equal(slowRun(job,high,1000+181),true,'past both 3x and usual+120 s');
+  assert.equal(slowRun(job,{...high,loading_seconds:200},1000+290),false,'a model that loads for 200 s is not a slow PC');assert.equal(slowRun(job,{...high,loading_seconds:200},1000+301),true);
   assert.equal(slowRun(job,{estimate_seconds:600,confidence:'high'},1000+1801),true,'3x governs long runs');
   assert.equal(slowRun(job,{estimate_seconds:600,confidence:'high'},1000+1700),false);
   assert.equal(slowRun(job,{estimate_seconds:60,confidence:'medium'},1000+9999),false,'medium confidence never warns');

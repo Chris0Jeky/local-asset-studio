@@ -1190,10 +1190,11 @@ class Studio:
         order = sorted((c for c in candidates if c[2]["started"] and c[2]["finished"]), key=lambda c: c[2]["started"])
         loads = lambda before, model, at: before["model"] != model or at - before["finished"] > Studio.ESTIMATE_IDLE
         if not order or not loads(order[-1][2], target["model"], time.time()): return None
-        first = [(value, weight) for before, (value, weight, sample) in zip([None] + order, order) if sample["workflow"] == target["workflow"] and (before is None or loads(before[2], sample["model"], sample["started"]))]
+        # Loading is paid once, whatever the size and count: it is what such a run took beyond the usual time for a run like it.
+        first = [sample["seconds"] * (1 - usual / value) for before, (value, _, sample) in zip([None] + order, order) if sample["workflow"] == target["workflow"] and (before is None or loads(before[2], sample["model"], sample["started"]))]
         if len(first) < 2: return None
-        seconds = Studio._estimate_weighted_median(first)
-        return round(seconds, 1) if seconds >= usual * 1.5 and seconds - usual >= 10 else None
+        extra = sorted(first)[(len(first) - 1) // 2]   # the lower middle one: a single run slowed by something else must not set it
+        return round(usual + extra, 1) if extra >= max(10, usual * 0.5) else None
 
     def estimate(self, payload):
         """Estimate end-to-end time from completed local ComfyUI runs without mutating state."""

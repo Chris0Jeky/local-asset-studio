@@ -696,7 +696,7 @@
   // ComfyUI's slow state on this PC (Klein 9B at 53-63 s/step instead of 6.5) survives idle and /free; only a restart cures it (#1702).
   // Said once, only against a well-measured usual time, and only as advice: nothing is cancelled, restarted or sent again.
   const SLOW='Much slower than usual on this PC. If the next run is slow too, restart ComfyUI between runs.';
-  const slowRun=(job,e,now)=>PAINTING.includes(job.status)&&!!job.started_at&&e?.confidence==='high'&&(t=>t>0&&now-job.started_at>Math.max(3*t,t+120))(Number(e.estimate_seconds)||0);
+  const slowRun=(job,e,now)=>PAINTING.includes(job.status)&&!!job.started_at&&e?.confidence==='high'&&(t=>t>0&&now-job.started_at>Math.max(3*t,t+120,1.5*(Number(e.loading_seconds)||0)))(Number(e.estimate_seconds)||0);
   const estimates=new Map(),baseTitle=document.title;let clockTimer=0,wasBusy=0,doneUnseen=false;
   function runTitle(){const busy=state.runs.filter(r=>!FINAL.includes(r.job.status)).length;if(busy<wasBusy&&document.hidden)doneUnseen=true;wasBusy=busy;
     const next=(busy?'('+busy+') ':doneUnseen?'✓ ':'')+baseTitle;if(document.title!==next)document.title=next;}

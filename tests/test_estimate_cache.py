@@ -68,10 +68,13 @@ class EstimateCacheTests(unittest.TestCase):
         warm = [('demo', 15, 2)] * 4; ask = lambda: self.fresh_answer(studio, {'preset_id': 'demo'}); other = ('other', 30, 2)
         self.history(studio, ('demo', 80, 0), *warm, other, ('demo', 90, 2), *warm, other); answer = ask()
         self.assertGreaterEqual(answer['loading_seconds'], 80); self.assertLess(answer['estimate_seconds'], 40)
+        four = self.fresh_answer(studio, {'preset_id': 'demo', 'batch_count': 4}); one = answer['loading_seconds'] - answer['estimate_seconds']
+        self.assertAlmostEqual(four['loading_seconds'] - four['estimate_seconds'], one, delta=1, msg='four pictures load the model once')
         self.history(studio, ('demo', 80, 0), *warm, other, ('demo', 90, 2), *warm); self.assertNotIn('loading_seconds', ask(), 'the model is still loaded')
         for job in studio.jobs.values(): job['started_at'] -= 7200; job['finished_at'] -= 7200
         self.assertGreaterEqual(ask()['loading_seconds'], 80, 'after two idle hours it is taken to be unloaded')
         self.history(studio, ('demo', 80, 0), *warm, other); self.assertNotIn('loading_seconds', ask(), 'one slow run proves nothing')
+        self.history(studio, ('demo', 18, 0), *warm, other, ('demo', 300, 2), *warm, other); self.assertNotIn('loading_seconds', ask(), 'nor does one that something else slowed')
         self.history(studio, ('demo', 17, 0), *warm, other, ('demo', 18, 2), *warm, other); self.assertNotIn('loading_seconds', ask(), 'a short load is not worth a word')
 
     def test_identical_request_reuses_features_and_templates(self):
