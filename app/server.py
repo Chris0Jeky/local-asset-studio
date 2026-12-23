@@ -61,6 +61,7 @@ import asset_thumbs
 import job_resources
 import continuation
 import pose_guide
+import sheet_figures
 import tiles
 import parallax
 import region_repair
@@ -1309,7 +1310,7 @@ class Studio:
             if not re.fullmatch('[0-9a-f]{32}',identifier):raise StudioError('Invalid native project identity')
             base=(self.experiments/'projects'/identifier).resolve()
             return inside(base,base/output['native_path'])
-        if (job or {}).get('operation') in (tiles.OPERATION,parallax.OPERATION):
+        if (job or {}).get('operation') in (tiles.OPERATION,parallax.OPERATION,sheet_figures.OPERATION):
             base=(self._job_directory(job['id'])).resolve()
             return inside(base,base/output['run_file'])
         if (job or {}).get('operation')=='asset.import':
@@ -2077,7 +2078,7 @@ class Studio:
             if key in data and not isinstance(data[key], dict): raise ValueError(f"Invalid {key}")
         for key in ('comfy_root', 'comfy_url', 'operation', 'project_id', 'preset_name'):
             if key in data and not isinstance(data[key], str): raise ValueError(f"Invalid {key}")
-        output_key = {'asset.import': 'uploaded_file', tiles.OPERATION: 'run_file', parallax.OPERATION: 'run_file',
+        output_key = {'asset.import': 'uploaded_file', tiles.OPERATION: 'run_file', parallax.OPERATION: 'run_file', sheet_figures.OPERATION: 'run_file',
                       'native.articulated-prop.v1': 'native_path', 'native.av-preview.v1': 'native_path', 'native.voice-baseline.v1': 'native_path',
                       'native.procedural-asset.v1': 'native_path'}.get(data.get('operation'))
         if output_key and any(not isinstance(output.get(output_key), str) for output in data.get('outputs', [])): raise ValueError(f"Invalid output {output_key}")
@@ -3485,6 +3486,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/tiles/prepare": return self._json(201, tiles.prepare(self.studio, self._body_object()))
             if self.path == "/api/tiles/finish":
                 job = tiles.finish(self.studio, self._body_object().get("job_id")); return self._json(200, {"job": self.studio.public(job)})
+            # A front, side and back sheet becomes a 3D figure on the processor; no model files, no queue.
+            if self.path == "/api/figures":
+                job = sheet_figures.make(self.studio, self._body_object().get("asset_id")); return self._json(200, {"job": self.studio.public(job)})
             # Repair a marked region (#1857): prepare composes the owner's boxes into an RGBA upload for a masked-repair recipe; nothing queues.
             if urlparse(self.path).path == "/api/repair/prepare":
                 body = self._body_object(); return self._json(201, region_repair.prepare(self.studio, body, scope, privacy_scope.creation_for_handler(self, body)))

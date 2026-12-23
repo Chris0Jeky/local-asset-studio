@@ -752,8 +752,8 @@
     const reasons=[...new Set(Object.keys(POLISH).map(k=>state.polish[a+':'+k]).filter(x=>x&&!x.ok).map(x=>inMake(x.reason)))],whyId=r=>'makePolishWhy-'+escape(a)+'-'+reasons.indexOf(r);
     const polish=kind=>{const plan=state.polish[a+':'+kind],why=plan&&!plan.ok?inMake(plan.reason):'',busy=state.polishing.has(a+':'+kind);
       return '<button type="button" data-make-polish="'+kind+'" data-asset="'+escape(a)+'"'+(busy||why?' disabled':'')+(why?' aria-describedby="'+whyId(why)+'"':'')+'>'+polishName(a,kind)+(plan?.seconds?' <small>~'+duration(plan.seconds)+'</small>':'')+(busy?' …':'')+'</button>';};
-    return '<div class="make-actions">'+marks(a)+'<button type="button" class="make-next-open" data-make-select="'+escape(a)+'" data-run-id="'+escape(job.id)+'">Next steps…</button><div class="make-next" role="group" aria-label="Next steps for this picture">'+characterMarkup(job,a)+vary+polishKinds(a).map(polish).join('')+from('edit','Change one thing')+from('combine','New pose')+from('restyle','Restyle')+(Object.keys(POLISH).some(k=>state.polishing.has(a+':'+k))?'<small class="make-action-reason">Starting the finishing pass for this picture. Please wait.</small>':'')+reasons.map(r=>'<small class="make-warn make-polish-why" id="'+whyId(r)+'">'+escape(r)+'</small>').join('')+(merged(a)?'<small class="muted make-polish-hint">'+FIX_HINT+'</small>':'')+(state.polish[a+':refine']?.ok?'<small class="muted make-polish-hint">'+REFINE_HINT+'</small>':'')+(state.polish[a+':upscale']?.ok?'<small class="muted make-polish-hint">'+UP_HINT+'</small>':'')
-      +'<details class="make-more" data-more="'+escape(a)+'"><summary>More</summary><button type="button" data-ux-open-asset="'+escape(a)+'">Open full size</button>'+hand('repair','Other fixes\u2026')+from('animate','Animate')+from('mesh','Make it 3D')+'</details></div></div>';
+    return '<div class="make-actions">'+marks(a)+'<button type="button" class="make-next-open" data-make-select="'+escape(a)+'" data-run-id="'+escape(job.id)+'">Next steps…</button><div class="make-next" role="group" aria-label="Next steps for this picture">'+characterMarkup(job,a)+vary+polishKinds(a).map(polish).join('')+(job.preset_id===SHEET?from('mesh','Make it 3D'):'')+from('edit','Change one thing')+from('combine','New pose')+from('restyle','Restyle')+(Object.keys(POLISH).some(k=>state.polishing.has(a+':'+k))?'<small class="make-action-reason">Starting the finishing pass for this picture. Please wait.</small>':'')+reasons.map(r=>'<small class="make-warn make-polish-why" id="'+whyId(r)+'">'+escape(r)+'</small>').join('')+(merged(a)?'<small class="muted make-polish-hint">'+FIX_HINT+'</small>':'')+(state.polish[a+':refine']?.ok?'<small class="muted make-polish-hint">'+REFINE_HINT+'</small>':'')+(state.polish[a+':upscale']?.ok?'<small class="muted make-polish-hint">'+UP_HINT+'</small>':'')
+      +'<details class="make-more" data-more="'+escape(a)+'"><summary>More</summary><button type="button" data-ux-open-asset="'+escape(a)+'">Open full size</button>'+hand('repair','Other fixes\u2026')+from('animate','Animate')+(job.preset_id===SHEET?'':from('mesh','Make it 3D'))+'</details></div></div>';
   }
   // One picture of a card shows its next steps at a time (owner, 19 Oct: four pictures each with eleven buttons is a wall). Keep and Not this
   // stay on every picture; "Next steps…" moves the steps to another. The first saved picture starts selected; the others' steps stay in the
@@ -958,7 +958,7 @@
   const clips=p=>(p?.i2v_modes||[]).filter(m=>!m.execution_block&&m.controls);
   // The leading destination the handoff would offer for this task, the first one that can run here when there is a choice.
   function goalRoute(g){
-    if(!ready()||g.intent==='repair')return null;
+    if(!ready()||g.intent==='repair'||figuring(g))return null;
     const list=SC().destinations(g.intent,presets(),null).filter(p=>!p.continuation_capability.requires_mask),first=f=>{const fit=list.filter(f);return fit.find(runnable)||fit[0]||null;};
     if(sheeting(g))return SC().destinations('edit',presets(),null).find(p=>p.id===SHEET&&!p.continuation_capability.requires_mask)||null;
     if(g.intent==='edit')return first(p=>p.continuation_capability.operation==='instruction-edit'&&!p.reference_slots?.length&&p.id!==SHEET);
@@ -974,9 +974,12 @@
   const POSE_ROUTE={copy:'combine-klein-9b-copypose',scene:'combine-klein-9b-replace',depth:'combine-klein-9b-depth'},POSE_OFF=['combine-klein-9b-depth','combine-klein-9b'];
   // Front, side and back is a Character in a new pose mode with no pose: the sheet recipe is an instruction edit on the server, so its claim says `edit`.
   const SHEET='character-sheet-klein-9b',sheeting=g=>g.intent==='combine'&&state.poseMode==='sheet';
+  // Picture to 3D from a front, side and back sheet is built by the Studio itself: no recipe, model file or ComfyUI. A sheet made here starts on it.
+  const figuring=g=>g.intent==='mesh'&&(state.meshMode||(state.pick?.preset_id===SHEET?'sheet':'picture'))==='sheet';
   const notReady=p=>!p?'is not in the recipe library':p.runtime_block?'cannot run here ('+p.runtime_block.replace(/[\s.]+$/,'')+')':'needs '+missingFor(p).length+' model file'+(missingFor(p).length>1?'s':'')+' first (open Models & setup)';
   function goalBlocker(g,p){
     if(draftProblem)return draftProblem;
+    if(figuring(g))return classified(state.pick)==='private'?'A 3D figure can be built from regular pictures only, not from a private one.':'';
     const runtime=runtimeBlocker();if(runtime)return runtime;
     if(g.intent==='repair'){const plan=state.pick&&state.polish[state.pick.id+':'+state.fix];return plan&&!plan.ok?inMake(plan.reason):'';}
     if(!ready())return'Recipes are still loading.';if(!p)return'No recipe on this PC can do this yet.';if(p.runtime_block)return p.runtime_block;
@@ -1031,6 +1034,7 @@
   async function goalEstimate(g,p){
     const out=q('#makeEstimate');if(!out||!state.pick)return;const epoch=++goalEpoch,put=(t,warn=false)=>{if(epoch===goalEpoch&&out.isConnected){out.textContent=t;out.classList.toggle('make-warn',warn);}};
     if(g.intent==='repair'){const plan=state.polish[state.pick.id+':'+state.fix];put(plan?.seconds?'About '+duration(plan.seconds)+', from earlier runs on this PC.':'');return;}
+    if(figuring(g)){put('Usually under a minute. It uses the processor, not the graphics card.');return;}
     if(!p){put('');return;}
     try{const e=await json('/api/estimate',{preset_id:p.id,controls:goalExtras(g,p,state.pick.width?state.pick:null),batch_count:1,reference_count:p.reference_slots?.length?1:0});
       put(e.estimate_seconds?'About '+duration(e.estimate_seconds)+basis(e):'No timing yet: this has not run on this PC.',e.estimate_seconds>600);}
@@ -1133,7 +1137,10 @@
           :pictureFinder('makePosePictures','data-make-pose-pick')))+'</section></div>'+fields.map(fill).join('');}
     else if(g.intent==='animate'){main=field('motion','Motion and camera','she turns her head and smiles; the camera slowly moves closer',3)+'<small class="muted">Say what moves and how the camera moves. A description of the picture alone gives a still clip.</small>';
       const list=clips(p);if(list.length)side='<label>Length<select id="makeClip" data-make-field="clip">'+list.map(m=>'<option value="'+escape(m.id)+'"'+((f.clip||list[0].id)===m.id?' selected':'')+'>'+escape(CLIP[m.id]||m.name)+' · '+m.controls.frames+' frames, about '+(m.controls.frames/CLIP_FPS).toFixed(1)+' s</option>').join('')+'</select></label>';}
-    else main='<p>One press: the background is cut away, then a textured 3D model (GLB) is built from this picture. Hidden sides are guessed, so check the model before you use it.</p>';
+    else{const figure=figuring(g),mode=(value,label,says)=>'<label class="make-check"><input type="radio" name="makeMeshMode" id="makeMeshMode-'+value+'" data-make-mesh-mode="'+value+'"'+((value==='sheet')===figure?' checked':'')+' aria-describedby="makeMeshHint-'+value+'"> '+label+'</label><small class="muted" id="makeMeshHint-'+value+'">'+says+'</small>';
+      main='<fieldset class="make-options"><legend>What is in the picture?</legend>'+mode('sheet','The same character three times: front, side and back','Built from the three drawings on a plain ground, 1.8 m tall. A simple figure: no fingers and no joints to pose. Needs no model files.')
+        +mode('picture','One thing, seen once','The background is cut away, then a textured 3D model (GLB) is built. Hidden sides are guessed, so check the model before you use it.')+'</fieldset>'
+        +(!figure&&why&&a.preset_id!==SHEET&&runnable(presets().find(x=>x.id===SHEET))?'<p>Is it a character? This way works now: <button type="button" class="make-link" data-make-sheet-first>Draw it from the front, side and back first</button></p>':'');}
     box.innerHTML='<div class="make-step"><span>2</span><h2 tabindex="-1">'+escape(HEAD[g.intent])+'</h2></div><div class="make-composer"><div class="make-compose-main">'+main+'</div><div class="make-compose-side">'+side
       +'<button type="button" class="make-link" data-ux-handoff="'+escape(a.id)+'" data-ux-handoff-intent="'+g.intent+'">Open in the full editor instead</button>'
       +(p?'<details class="make-about"><summary>What this uses</summary><p>'+escape(p.name)+'</p></details>':'')+'</div>'+goBar(why?goalWhy(p,why):'')+'</div>';
@@ -1155,6 +1162,7 @@
     if(state.pick?.id!==id){state.form={};try{const saved=JSON.parse(makeStorage.getItem(fillsKey(id))||'{}');for(const k of ['who','clothes'])if(typeof saved['@'+k]==='string')state.form[k]=saved['@'+k];}catch{}}
     // A new character that is the chosen pose picture leaves the pose empty, so one picture is never both.
     if(state.pose?.asset?.id===id)state.pose=null;
+    if(state.pick?.id!==id)state.meshMode=null;
     state.pick=a;state.repicking=false;draftProblem='';
   }
   function rememberFills(id,form,privacy=creationPrivacy()){try{const storage=storedIn(privacy),key=privateKey(fillsKey(id),privacy),saved=JSON.parse(storage.getItem(key)||'{}');for(const k of ['who','clothes','pose'])if(String(form[k]||'').trim())saved['@'+k]=form[k].trim();storage.setItem(key,JSON.stringify(saved));}catch{}}
@@ -1173,11 +1181,21 @@
     state.form=Object.fromEntries(Object.entries(r.form&&typeof r.form==='object'?r.form:{}).filter(([,v])=>typeof v==='string'&&v.length<=2000));
     state.poseMode=['picture','figure','sheet'].includes(r.poseMode)?r.poseMode:'picture';if(['copy','scene','depth'].includes(r.poseRoute))state.poseRoute=r.poseRoute;
     state.pose=posed?{asset:posed}:PE()?.PRESETS?.some(x=>x.id===r.pose?.figure)?{figure:r.pose.figure,mirror:!!r.pose.mirror}:null;state.posePicking=false;
-    if(typeof r.styleLook==='string')state.styleLook=r.styleLook;state.styleWords=!!r.styleWords;if(POLISH[r.fix])state.fix=r.fix;
+    if(['sheet','picture'].includes(r.meshMode))state.meshMode=r.meshMode;if(typeof r.styleLook==='string')state.styleLook=r.styleLook;state.styleWords=!!r.styleWords;if(POLISH[r.fix])state.fix=r.fix;
     remember();render();return true;}
+  // The Studio builds the figure while the request waits; the same sheet pressed twice answers with the figure already made.
+  async function figureGenerate(g,a){
+    const captured=requestPrivacy(),epoch=privacyEpoch;state.busy=true;say('Building the figure…');const button=q('#makeGenerate');if(button)button.disabled=true;
+    try{const {job}=await json('/api/figures',{asset_id:a.id},captured);
+      state.runs=state.runs.filter(r=>r.job.id!==job.id);state.runs.unshift({job,look:'3D figure',lookId:null,goal:g.id,scene:null,title:pictureLabel(a),redo:{...redoOf(a,{},{}),meshMode:'sheet'}});remember();
+      if(epoch===privacyEpoch)say('The figure is ready. Open it in Your pictures to turn it around.');renderRuns();if(typeof refresh==='function')void refresh();}
+    catch(error){if(epoch===privacyEpoch)say(error.message);}
+    finally{state.busy=false;if(button?.isConnected)button.disabled=!!goalNow(goal(),goalRoute(goal()));syncOperation();}
+  }
   async function goalGenerate(){
     const g=goal(),a=state.pick,captured=requestPrivacy(),epoch=privacyEpoch;if(!g.intent||!a||state.busy)return;
     const p=goalRoute(g),why=goalBlocker(g,p);if(why){say(why);return;}
+    if(figuring(g))return figureGenerate(g,a);
     // Every answer is read before the first await: typing on while the copy runs does not change this request.
     const form={...state.form},avoid=String(chosenCharacter()?.body.avoid||'').trim(),missing=goalMissing(g,p,form),sel={styleLook:state.styleLook,style:state.looks?.find(l=>l.id===state.styleLook),styleWords:state.styleWords,poseMode:state.poseMode,poseRoute:state.poseRoute,pose:state.pose&&{...state.pose},fix:state.fix};
     if(missing){const el=q('#'+missing[0]);if(el)markMissing(el);sayMissing(missing[1]);return;}
@@ -1336,6 +1354,7 @@
     if(t.dataset.makeStyle){state.styleLook=t.dataset.makeStyle;for(const r of view.querySelectorAll('[data-make-style]')){r.removeAttribute('aria-invalid');r.removeAttribute('aria-describedby');}settleMissing();return;}
     if(t.dataset.makePoseRoute){state.poseRoute=t.dataset.makePoseRoute;redraw('#makePoseRoute-'+state.poseRoute);return;}
     if(t.dataset.makePoseMode){if(!['picture','figure','sheet'].includes(t.dataset.makePoseMode))return;state.poseMode=t.dataset.makePoseMode;state.posePicking=false;redraw('#makePoseMode-'+state.poseMode);return;}
+    if(['sheet','picture'].includes(t.dataset.makeMeshMode)){state.meshMode=t.dataset.makeMeshMode;redraw('#makeMeshMode-'+state.meshMode);return;}
     // A new figure is a new pose: its words replace the pose answer (Create clears it the same way, #492); edit them freely.
     if(t.dataset.makeFigure){const fig=PE().PRESETS.find(x=>x.id===t.dataset.makeFigure);state.pose={figure:fig.id,mirror:!!state.pose?.mirror};state.form.pose=fig.label.toLowerCase();redraw('#makeFigure-'+fig.id);return;}
     if('makeMirror' in t.dataset&&state.pose?.figure){state.pose.mirror=t.checked;redraw('#makeMirror');}});
@@ -1380,7 +1399,10 @@
     const pickNext=e.target.closest('[data-make-select]');if(pickNext){state.selected[pickNext.dataset.runId]=pickNext.dataset.makeSelect;renderRuns();q('.make-selected [data-make-select="'+CSS.escape(pickNext.dataset.makeSelect)+'"]')?.closest('figure')?.querySelector('.make-next button:not(:disabled),.make-next summary')?.focus();return;}
     const from=e.target.closest('[data-make-from]');if(from){const next=GOALS.find(x=>x.intent===from.dataset.makeFrom),run=state.runs.find(r=>(r.job.outputs||[]).some(o=>o.asset_id===from.dataset.asset));if(!next||!usePrivacy({privacy:runPrivacy(run||{})}))return;
       void needAsset(from.dataset.asset,runPrivacy(run||{})).then(a=>{if(!a||choosePicture(from.dataset.asset,a)===false)return;if(next.intent==='combine'&&run?.fills)for(const k of['who','clothes'])if(run.fills[k]&&!state.form[k])state.form[k]=run.fills[k];state.goal=next.id;state.compare=false;state.character=null;remember();render();
-        say(next.name+': your picture is chosen. Fill in what is asked, then press Generate.');(q('#makeComposer textarea,#makeComposer input')||q('#makeGenerate'))?.focus();});return;}
+        const blocked=goalBlocker(next,goalRoute(next));say(next.name+': your picture is chosen. '+(blocked||(next.intent==='mesh'?'Press Generate.':'Fill in what is asked, then press Generate.')));
+        // A disabled button takes no focus and moves nothing, so the press looked dead: land on the first answer, else on the step itself.
+        const step=q('#makeComposer .make-step');(q('#makeComposer textarea,#makeComposer input:checked,#makeComposer input:not(:disabled)')||step?.querySelector('h2'))?.focus({preventScroll:true});step?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});});return;}
+    if(e.target.closest('[data-make-sheet-first]')){state.goal=GOALS.find(x=>x.intent==='combine').id;state.poseMode='sheet';remember();render();say('Press Generate to draw the front, side and back. Then press Make it 3D under the result.');q('#makePoseMode-sheet')?.focus();return;}
     if(e.target.closest('[data-make-change]')){state.picking=true;renderLooks();q('.make-look.active [data-make-look]')?.focus();return;}
     if(e.target.closest('[data-make-keep-look]')){state.picking=false;renderLooks();focusScene();return;}
     const again=e.target.closest('[data-make-rerun],[data-make-another],[data-make-final]');if(again){const run=state.runs.find(r=>r.job.id===(again.dataset.makeRerun||again.dataset.makeAnother||again.dataset.makeFinal)),final=!!again.dataset.makeFinal;if(!run||!usePrivacy({privacy:runPrivacy(run)}))return;
