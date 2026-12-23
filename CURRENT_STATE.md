@@ -1,4 +1,23 @@
-# Current state — 22 December 2026
+# Current state — 23 December 2026
+
+## 2026-12-23 — A 3D figure from a character sheet, and a scar trial
+
+- **Sheet to figure.** Make → Picture to 3D builds a GLB from a front, side and back sheet with `scripts/sheet_figure.py`: outline
+  from the front, depth from the side, the three views projected back as the texture. No model files, no graphics card. One
+  invented character (a lighthouse keeper) went from words to a sheet to a 99,120-triangle, 3.8 MB figure, 6.3 s after the press on a
+  busy PC. It imported and rendered in Blender 5.4 and Godot 4.7.2, inspected by an agent only. Limits: hands are lumps, a second
+  ear shows beside the face from some angles, no rig, and one drawn side is used for both.
+- **One picture to 3D cannot run here now.** The TRELLIS.2 and Hunyuan model files are no longer on this PC's disks where the
+  recipes look (four files, 7.9 GB for TRELLIS.2). Nothing was downloaded; that is an owner decision.
+- **A run stopped from outside says so.** ComfyUI's `lf_spill_guard` interrupted a run while another program shared the card, and
+  the Studio called it an execution error. It now says the run was stopped from outside and can be sent again.
+- **Scar trial, no button.** Twelve pictures of one invented woman, six ways, scored blind by two agents that did not know the method (24
+  looks per way). Counted right when mark, face and picture each scored 2 or 3 of 3: untouched 12, face crop edited in words with
+  `flux-edit` and pasted back 22, marks removed and one line drawn by code 20, new picture with a face close-up as second reference 13,
+  reference crop 9, the masked repair preset 5. The close-up prompts left out the eye colour, which cost that way points.
+  Face boxes and eye points were set by hand.
+
+## Earlier: 22 December 2026
 
 ## 2026-12-22 — One character across four scenes, a sheet button, and the library save fix
 

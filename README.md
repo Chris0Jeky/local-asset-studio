@@ -211,7 +211,7 @@ The keys that matter most:
 
 - `comfy_url`, `comfy_root`, `python`, `comfy_launcher`: the primary ComfyUI and how to start it.
 - `experiments_root`: where `runs/`, uploads and curated evidence live. Back this up.
-- `blender`, `krita`, `kritarunner`, `godot`, `asset_python`, `ffmpeg`: native tools, each optional and used only by its own route.
+- `blender`, `krita`, `kritarunner`, `godot`, `asset_python`, `ffmpeg`: native tools, each optional and used only by its own route. `asset_python` (or ComfyUI's `python`) also builds 3D figures from character sheets when it has numpy, scipy and scikit-image.
 - `runtime_auto_recover`, `unload_models_on_change`, `idle_cache_release_minutes`: runtime behaviour. See [Operations](docs/OPERATIONS.md) for the rules and their evidence.
 
 Secrets are not read from this file. The Civitai token comes only from the `CIVITAI_API_TOKEN` environment variable.

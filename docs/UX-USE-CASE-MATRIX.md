@@ -450,7 +450,8 @@ Owner ask (16 October 2026): "the user should be able to do it without much conf
   - **Change one thing** (`flux-edit`): one field. **Fix or upscale**: Fix face, Fix hands and details or Upscale 2×. These
     are the existing one-press polish routes (Anima pictures send Fix face and Fix hands to the same repaint, so they show as one **Fix face and hands** button with a keep-the-original warning; round 5, #1492), and a route that does not fit the picture gives its reason. **Animate**
     (`wan22-i2v`): a motion field and a length (Short, 17 frames, about 0.7 s; Longer, 33 frames, about 1.4 s; held modes are
-    not offered). **Picture to 3D** (`trellis-auto-cutout`): nothing to fill in.
+    not offered). **Picture to 3D**: one choice. A front, side and back sheet is built by the Studio itself (`app/sheet_figures.py`,
+    `POST /api/figures`, no ComfyUI job); a sheet made here starts on that choice. One picture runs `trellis-auto-cutout`.
   - Every goal keeps *Open in the full editor instead*, which opens the old dialog. A result's **Change one thing**, **New pose** and
     **Restyle** buttons (one press each since 19 Oct, #1533 follow-up; before, *More* then the item, two presses) and its *More* menu
     (Animate, Make it 3D) open that goal in Make with the picture already chosen.

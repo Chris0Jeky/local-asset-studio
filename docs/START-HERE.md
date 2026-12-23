@@ -68,7 +68,7 @@ Under "From a picture you have", the goals take a picture instead of words. Choo
 | **Restyle a picture** | Redraws the picture in another look, chosen by its picture or described in words. It keeps the character, pose, clothes and layout as far as the recipe can hold them. |
 | **Character in a new pose** | Takes a character picture and a pose, either a picture of the pose or a drawn stick figure. A stick figure carries the pose and nothing else. |
 | **Animate a picture** | A short clip from a still. Say how it should move. Video results have failed inspection so far: see [Status](STATUS.md). |
-| **Picture to 3D** | Cuts the background away and builds a draft 3D model (GLB) to inspect. Hidden sides are guessed. |
+| **Picture to 3D** | From a front, side and back sheet it builds a simple standing figure (GLB) in seconds, without model files; it has no fingers and no joints. From one picture it cuts the background away and guesses the hidden sides, which needs the 3D model files. **Save the file** under the result opens in Blender and Godot. |
 
 **What this uses**, under each, names the recipe that will run. None of these promises that unedited areas stay pixel-identical, or that a face or costume survives. Look at the result before replacing your original.
 
