@@ -62,7 +62,8 @@
   const polishName=(id,kind)=>kind==='face'&&merged(id)?MERGED:POLISH[kind];
   const polishKinds=id=>Object.keys(POLISH).filter(k=>!(k==='details'&&merged(id)));
   try{const saved=JSON.parse(makeStorage.getItem('studio.make')||'{}');if(GOALS.some(g=>g.id===saved.goal))state.goal=saved.goal;if(typeof saved.look==='string')state.look=saved.look;}catch{}
-  const observing=run=>run.lost||!FINAL.includes(run.job.status)||run.job.status==='uncertain'&&run.job.tracking_disposition?.status!=='stopped';
+  // An edited close-up whose picture is still to be put together (app/part_edit.py): the run is not over until that is done or has failed.
+  const observing=run=>run.lost||joining(run.job)||!FINAL.includes(run.job.status)||run.job.status==='uncertain'&&run.job.tracking_disposition?.status!=='stopped',joining=job=>!!job.part_edit&&job.status==='completed'&&!job.part_finish?.error;
   // Keep the newest six cards, plus every card still being observed; a Compare stays whole, including in storage.
   const runCards=runs=>{const cards=[],groups=new Map();for(const run of runs){let card=run.group&&groups.get(run.group);
     if(!card){card={group:run.group||null,id:run.group||run.job.id,runs:[]};cards.push(card);if(run.group)groups.set(run.group,card);}card.runs.push(run);}
@@ -672,19 +673,25 @@
   }
   const reviewOf=id=>state.review[id]??(typeof assetState!=='undefined'&&assetState?.assets?.find(x=>x.id===id)?.review)??'unreviewed';
   const timers=new Map();
-  const stamp=job=>job.status+'|'+(job.outputs||[]).map(o=>o.asset_id||'').join(',')+'|'+(job.message||'')+'|'+(job.tracking_disposition?.status||'')+'|'+(job.queue_ahead??'');
+  const stamp=job=>job.status+'|'+(job.outputs||[]).map(o=>o.asset_id||'').join(',')+'|'+(job.message||'')+'|'+(job.tracking_disposition?.status||'')+'|'+(job.queue_ahead??'')+'|'+(job.part_finish?.error||'');
   // A failed read is not the end of a run (#1438): it keeps checking, backing off to 30 s, and says so on its card.
   // A hidden tab reads unfinished runs every 15 s instead of 2.5 s (#1764): still often enough for the tab title's finish tick, and
   // one immediate read on return. Failure back-off is unchanged.
   const POLL=2500,POLL_MAX=30000,POLL_HIDDEN=15000;
   globalThis.document?.addEventListener?.('visibilitychange',()=>{if(!document.hidden)for(const run of state.runs)if(observing(run))poll(run.job.id);});
+  // A refusal is an answer; no answer at all is left to the poll's own back-off.
+  const putBack=async(id,run)=>{try{return (await json('/api/part/finish',{job_id:id},requestPrivacy(runPrivacy(run)))).job;}catch(error){if(error.status===undefined)throw error;return{part_finish:{error:error.message}};}};
   function poll(id,misses=0){clearTimeout(timers.get(id));timers.set(id,setTimeout(async()=>{
     const run=state.runs.find(r=>r.job.id===id),epoch=privacyEpoch;if(!run){timers.delete(id);return;}
-    try{const job=await json('/api/jobs/'+encodeURIComponent(id),undefined,requestPrivacy(runPrivacy(run)));if(epoch!==privacyEpoch||!state.runs.includes(run))return;const changed=stamp(job)!==stamp(run.job)||run.lost;run.job={...job,privacy:job.privacy||runPrivacy(run)};run.lost=false;
-      // Only the part I mark: the run is a close-up; the picture with it put back is its own run, and that is what the card shows.
-      if(job.part_edit&&job.status==='completed'){if(job.part_finish?.job_id){const done=await json('/api/jobs/'+encodeURIComponent(job.part_finish.job_id),undefined,requestPrivacy(runPrivacy(run)));if(epoch!==privacyEpoch||!state.runs.includes(run))return;
+    try{const job=await json('/api/jobs/'+encodeURIComponent(id),undefined,requestPrivacy(runPrivacy(run)));if(epoch!==privacyEpoch||!state.runs.includes(run))return;
+      // Only the part I mark: the run is a close-up; the picture with it put back is its own run, and that is what the card shows. When it is
+      // not there by the second look, the Studio stopped before it could be made: ask for it; the answer is the picture or the reason.
+      if(joining(job)&&joining(run.job)&&!job.part_finish?.job_id){const asked=await putBack(id,run);if(epoch!==privacyEpoch||!state.runs.includes(run))return;Object.assign(job,asked);}
+      const changed=stamp(job)!==stamp(run.job)||run.lost;run.job={...job,privacy:job.privacy||runPrivacy(run)};run.lost=false;
+      if(joining(job)){
+        if(job.part_finish?.job_id){const done=await json('/api/jobs/'+encodeURIComponent(job.part_finish.job_id),undefined,requestPrivacy(runPrivacy(run)));if(epoch!==privacyEpoch||!state.runs.includes(run))return;
           timers.delete(id);state.runs=state.runs.filter(r=>r===run||r.job.id!==done.id);run.job={...done,privacy:done.privacy||runPrivacy(run)};renderRuns();remember();state.pictures=null;refreshPickers();return;}
-        if(!job.part_finish?.error){poll(id);return;}}
+        if(changed)renderRuns();poll(id);return;}
       // Redraw only when something changed, so a poll never resets an open menu or steals keyboard focus.
       if(changed){renderRuns();remember();if(job.outputs?.some(o=>o.asset_id)){state.pictures=null;refreshPickers();}}
       if(observing(run))poll(id,run.job.status==='uncertain'?4:0);else timers.delete(id);}
@@ -724,7 +731,7 @@
       const turn=job.status==='queued'?turnSeconds(run,state.runs,now):null,text=runClock(job,estimates.get(job.id),now)||(turn==null?'':'about '+Math.max(1,Math.round(turn/60))+' min'),shown=text?' · '+text:'';live||=!!text||pending;if(el.textContent!==shown)el.textContent=shown;
       const slow=el.closest?.('[data-run]')?.querySelector('[data-make-slow]');if(slow){const on=slowRun(job,estimates.get(job.id),now);if(slow.hidden===on){slow.hidden=!on;slow.textContent=on?SLOW:'';}}}
     runTitle();clockTimer=live?setTimeout(tick,1000):0;}
-  function words(job){return({queued:'Waiting its turn'+(job.queue_ahead>0?' · '+job.queue_ahead+' ahead':''),waiting:'Waiting for memory',submitting:'Sending',running:'Painting',observing:'Painting',completed:'Done',failed:'Did not finish',partial:'Some pictures did not finish',uncertain:'Outcome unknown: nothing was sent again',cancelled:'Cancelled',not_submitted:'Not sent'})[job.status]||job.status;}
+  function words(job){return joining(job)?'Putting it back':({queued:'Waiting its turn'+(job.queue_ahead>0?' · '+job.queue_ahead+' ahead':''),waiting:'Waiting for memory',submitting:'Sending',running:'Painting',observing:'Painting',completed:'Done',failed:'Did not finish',partial:'Some pictures did not finish',uncertain:'Outcome unknown: nothing was sent again',cancelled:'Cancelled',not_submitted:'Not sent'})[job.status]||job.status;}
   // An uncertain or partial run offers what the full editor's Problems list offers, on its own card: Resume observation reads
   // ComfyUI again for the retained prompt IDs, Stop tracking records a reason. Neither ever sends the picture again.
   function recovery(job){
@@ -929,8 +936,8 @@
       const {job,look,scene,tuned,title,lost}=runs[0];
       return '<article class="make-run" data-run="'+escape(job.id)+'"><header><div><b>'+escape(pictureTitle(scene||title||job.controls?.positive||look,job.created_at))+'</b>'+(scene?'<small>'+escape(scene)+'</small>':look&&!scene?'<small>'+escape(look)+'</small>':'')+(tuned?'<small class="make-tuned">'+escape(tuned)+'</small>':'')+'</div><span class="make-run-state '+escape(lost?'uncertain':job.status)+'">'+escape(lost?'Lost contact with this run; still checking':words(job))+(lost?'':'<span data-make-clock="'+escape(job.id)+'" aria-hidden="true"></span>')+'</span></header>'+(lost?'':'<p class="make-warn" data-make-slow hidden></p>')
       +(scene?'<div class="make-run-tools">'+(draftRun(runs[0])?'<button type="button" data-make-final="'+escape(job.id)+'">Make the final</button>':'')+'<button type="button" data-make-rerun="'+escape(job.id)+'">Edit and re-run</button><button type="button" data-make-another="'+escape(job.id)+'">Same words, another look</button></div>':runs[0].redo?'<div class="make-run-tools"><button type="button" data-make-redo="'+escape(job.id)+'">Edit and re-run</button></div>':'')
-      +(job.status==='failed'&&job.message?'<p class="make-warn">'+escape(job.message)+'</p>':'')+(job.part_finish?.error?'<p class="make-warn">This is the close-up only; it could not be put back: '+escape(job.part_finish.error)+'</p>':'')+(lost?'':recovery(job))
-      +'<div class="make-outputs">'+(job.outputs||[]).map((o,i)=>!picture(o)?other(job,o):'<figure'+(o.asset_id&&o.asset_id===selectedOf(job)?' class="make-selected"':'')+'>'+img(job,o,i,look)+actions(job,o)+'</figure>').join('')+pending(job)+'</div></article>';});
+      +(job.status==='failed'&&job.message?'<p class="make-warn">'+escape(job.message)+'</p>':'')+(job.part_finish?.error?'<p class="make-warn">This is the close-up only; it could not be put back: '+escape(job.part_finish.error)+' <button type="button" data-make-putback="'+escape(job.id)+'">Try again</button></p>':'')+(lost?'':recovery(job))
+      +'<div class="make-outputs">'+(joining(job)?[]:job.outputs||[]).map((o,i)=>!picture(o)?other(job,o):'<figure'+(o.asset_id&&o.asset_id===selectedOf(job)?' class="make-selected"':'')+'>'+img(job,o,i,look)+actions(job,o)+'</figure>').join('')+pending(job)+'</div></article>';});
     const focus=document.activeElement,key=e=>(e.closest('[data-run]')?.dataset.run||'')+'|'+e.tagName+'|'+JSON.stringify({...e.dataset})+'|'+e.textContent,focusKey=box.contains(focus)?key(focus):null,open=[...box.querySelectorAll('details[open]')].map(e=>e.dataset.more);
     const next=document.createElement('div');next.innerHTML=markup.join('');
     const ids=new Set(list.map(c=>c.id));for(const old of [...box.children])if(!ids.has(old.dataset.run))old.remove();
@@ -1201,14 +1208,10 @@
     +'<details class="make-more"'+(state.boxTyped?' open':'')+'><summary>Type the box instead</summary><label for="makeBox">Left, top, right, bottom in picture pixels</label><input id="makeBox" data-make-box inputmode="numeric" placeholder="120,80,420,380" value="'+(state.box?state.box.join(','):'')+'"></details></div>';
   function drawPart(box=state.box){const pick=q('#makePartPick'),img=pick?.querySelector('img'),mark=pick?.querySelector('.make-part-box');if(!mark)return;mark.hidden=!box||!img.naturalWidth;if(mark.hidden)return;
     const w=img.naturalWidth,h=img.naturalHeight;Object.assign(mark.style,{left:100*box[0]/w+'%',top:100*box[1]/h+'%',width:100*(box[2]-box[0])/w+'%',height:100*(box[3]-box[1])/h+'%'});}
-  function setPart(box){state.box=box;drawPart();const hint=q('#makePartHint'),typed=q('#makeBox');if(hint)hint.textContent=box?'Marked. Drag again to mark another part.':'That box is too small. Drag a larger one.';if(typed)typed.value=box?box.join(','):'';settleMissing();}
+  function setPart(box){state.box=box;drawPart();const hint=q('#makePartHint'),typed=q('#makeBox');if(hint)hint.textContent=box?'Marked. Drag again to mark another part.'+(Math.max(box[2]-box[0],box[3]-box[1])>819?' It is large, so it may come back a little softer.':''):'That box is too small. Drag a larger one.';if(typed)typed.value=box?box.join(','):'';settleMissing();}
   let partDrag=null;
   const partAt=(img,e)=>{const r=img.getBoundingClientRect(),at=(v,low,size,full)=>Math.round(Math.max(0,Math.min(1,(v-low)/size))*full);return[at(e.clientX,r.left,r.width,img.naturalWidth),at(e.clientY,r.top,r.height,img.naturalHeight)];};
   const partBox=e=>{const [x,y]=partAt(partDrag.img,e),[a,b]=partDrag.from;return[Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)];};
-  view.addEventListener('pointerdown',e=>{const pick=e.target.closest('#makePartPick'),img=pick?.querySelector('img');if(!img?.naturalWidth||e.button||state.busy)return;e.preventDefault();partDrag={img,from:partAt(img,e)};pick.setPointerCapture?.(e.pointerId);});
-  view.addEventListener('pointermove',e=>{if(partDrag)drawPart(partBox(e));});
-  view.addEventListener('pointerup',e=>{if(!partDrag)return;const box=partBox(e),live=partDrag.img.isConnected;partDrag=null;if(live)setPart(box[2]-box[0]>=32&&box[3]-box[1]>=32?box:null);});
-  view.addEventListener('pointercancel',()=>{partDrag=null;drawPart();});
   // The Studio builds the figure while the request waits; the same sheet pressed twice answers with the figure already made.
   async function figureGenerate(g,a){
     const captured=requestPrivacy(),epoch=privacyEpoch;state.busy=true;say('Building the figure…');const button=q('#makeGenerate');if(button)button.disabled=true;
@@ -1353,6 +1356,10 @@
   }
   // The gallery folds away under the pointer: bring "Describe your picture" out from under the fixed bar (audit N8, make.css scroll-margin).
   function focusScene(){q('#makeComposer .make-step')?.scrollIntoView({block:'nearest'});q('#makeScene')?.focus({preventScroll:true});}
+  view.addEventListener('pointerdown',e=>{const pick=e.target.closest('#makePartPick'),img=pick?.querySelector('img');if(!img?.naturalWidth||e.button||state.busy)return;e.preventDefault();partDrag={img,from:partAt(img,e)};pick.setPointerCapture?.(e.pointerId);});
+  view.addEventListener('pointermove',e=>{if(partDrag)drawPart(partBox(e));});
+  view.addEventListener('pointerup',e=>{if(!partDrag)return;const box=partBox(e),live=partDrag.img.isConnected;partDrag=null;if(live)setPart(box[2]-box[0]>=32&&box[3]-box[1]>=32?box:null);});
+  view.addEventListener('pointercancel',()=>{partDrag=null;drawPart();});
   view.addEventListener('input',e=>{const t=e.target;if(t.id==='makeLoraSearch'){const box=q('#makeLoraChoices'),look=current();if(box&&look)box.innerHTML=loraCards(look,t.value);return;}if(t.closest('#makeTune')){tuneInput(t);return;}if(t.closest('#makeSweep')){sweepInput(t);return;}
     if(t.dataset.makeField){state.form[t.dataset.makeField]=t.value;t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');settleMissing();if(t.tagName==='SELECT')void goalEstimate(goal(),goalRoute(goal()));return;}
     if(t.dataset.makeChar){state.charForm[t.dataset.makeChar]=t.value;t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');settleMissing();return;}
@@ -1446,6 +1453,7 @@
       if(final&&state.tune[run.lookId]){state.tune[run.lookId].steps=null;delete state.tune[run.lookId].turbo;}writeScene(run.scene,run.goal);remember();render();
       if(final){say('The final is set up: the same words and seed at full detail. Press Generate to make it.');q('#makeGenerate')?.focus();return;}
       const scene=q('#makeScene');if(scene&&!state.picking){scene.focus();scene.select();}else q('.make-look.active [data-make-look]')?.focus();return;}
+    const retry=e.target.closest('[data-make-putback]');if(retry){const id=retry.dataset.makePutback,run=state.runs.find(r=>r.job.id===id);if(run)void once('putback:'+id,async()=>{retry.disabled=true;try{run.job={...run.job,...await putBack(id,run)};}catch(error){say(error.message);}renderRuns();if(joining(run.job))poll(id);});return;}
     const redo=e.target.closest('[data-make-redo]');if(redo){const run=state.runs.find(r=>r.job.id===redo.dataset.makeRedo);
       if(run)void redoRun(run).then(ok=>{if(ok){say('That run’s picture and answers are back. Change what you like, then press Generate.');(q('#makeComposer textarea,#makeComposer input:not([type=search])')||q('#makeGenerate'))?.focus();}});return;}
     const recovering=e.target.closest('[data-make-resume],[data-make-stop]');if(recovering&&!recovering.disabled){void once('recover:'+(recovering.dataset.makeResume||recovering.dataset.makeStop),()=>recover(recovering));return;}

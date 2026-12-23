@@ -79,10 +79,18 @@ def put_back(source, edited, box):
     result = source.copy(); result.paste(Image.composite(new, old, mask), region[:2]); return result
 
 
+def _picture(studio, asset_id):
+    """(context, RGB picture, colour profile) of the library picture. See-through pictures are refused: the edit recipe paints them solid."""
+    context, source = tiles._source(studio, asset_id)
+    with Image.open(studio.assets.file(asset_id)) as decoded:
+        if decoded.has_transparency_data and decoded.convert("RGBA").getextrema()[3][0] < 255: raise ValueError("This picture has see-through areas, which this would fill in. Use a copy with a solid background.")
+        return context, source, decoded.info.get("icc_profile") if decoded.mode in ("RGB", "P") else None
+
+
 def prepare(studio, payload):
     """Store the close-up of one marked part. Nothing is queued or submitted."""
     if not isinstance(payload, dict) or set(payload) != {"asset_id", "box"}: raise ValueError("Changing one part takes asset_id and box.")
-    studio.preset(PRESET); context, source = tiles._source(studio, payload["asset_id"]); box = checked_box(payload["box"], source.size)
+    studio.preset(PRESET); context, source, _ = _picture(studio, payload["asset_id"]); box = checked_box(payload["box"], source.size)
     upload = studio.upload("close-up", "image/png", tiles.png_bytes(close_up(source, box)))
     plan = {"version": VERSION, "preset_id": PRESET, "source_asset_id": context["asset_id"], "source_sha256": context["sha256"],
             "crop_file": upload["file"], "crop_sha256": upload["sha256"], "size": list(source.size), "box": box}
@@ -99,9 +107,9 @@ def _claim(claim):
 
 
 def _verified_source(studio, claim):
-    context, source = tiles._source(studio, claim["source_asset_id"])
+    context, source, profile = _picture(studio, claim["source_asset_id"])
     if context["sha256"] != claim["source_sha256"] or list(source.size) != claim["size"]: raise ValueError("The picture changed since the part was marked." + AGAIN)
-    return source
+    return source, profile
 
 
 def validate(studio, payload, preset, graph, batch, check_runtime=False):
@@ -122,7 +130,7 @@ def validate(studio, payload, preset, graph, batch, check_runtime=False):
     for file in files:
         if file.is_symlink() or not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != claim["crop_sha256"]: raise ValueError("The prepared close-up changed or is missing." + AGAIN)
     with Image.open(files[0]) as decoded:
-        if decoded.convert("RGB").tobytes() != close_up(_verified_source(studio, claim), claim["box"]).tobytes(): raise ValueError("The prepared close-up no longer matches its picture." + AGAIN)
+        if decoded.convert("RGB").tobytes() != close_up(_verified_source(studio, claim)[0], claim["box"]).tobytes(): raise ValueError("The prepared close-up no longer matches its picture." + AGAIN)
     return dict(claim)
 
 
@@ -143,7 +151,7 @@ def finish(studio, job_id):
         if hashlib.sha256(raw).hexdigest() != edited_asset["sha256"]: raise ValueError("The edited close-up's saved bytes changed.")
         with Image.open(io.BytesIO(raw)) as decoded: edited = decoded.convert("RGB")
         if edited.size != (SIDE, SIDE): raise ValueError("The edited close-up is %d × %d, not %d × %d." % (*edited.size, SIDE, SIDE))
-        data = tiles.png_bytes(put_back(_verified_source(studio, claim), edited, claim["box"])); directory = studio.runs / identifier
+        source, profile = _verified_source(studio, claim); stream = io.BytesIO(); put_back(source, edited, claim["box"]).save(stream, "PNG", icc_profile=profile); data = stream.getvalue(); directory = studio.runs / identifier
         directory.mkdir(parents=True, exist_ok=True)   # a crash before the record was written leaves only the picture, which this replaces
         if (directory / "state.json").exists(): raise ValueError("A record of the finished picture exists but could not be read: %s" % directory)
         try:
@@ -168,6 +176,15 @@ def _link(studio, job, finished):
         with studio.lock: job["part_finish"] = {"job_id": finished["id"]}
         studio._save(job)
     return finished
+
+
+def finish_again(studio, payload):
+    """The page's way back when the Studio stopped before the picture was put together, or could not do it. Returns the edit's run."""
+    if set(payload) != {"job_id"}: raise ValueError("Putting a part back takes job_id.")
+    job = studio.jobs.get(payload["job_id"]) if isinstance(payload["job_id"], str) else None
+    if not job or not is_regular(job) or not job.get("part_edit"): raise ValueError("That run did not change one part of a picture.")
+    if job.get("status") != "completed": raise ValueError("The edit has not completed; it is %s." % job.get("status"))
+    finish_after_run(studio, job); return job
 
 
 def finish_after_run(studio, job):

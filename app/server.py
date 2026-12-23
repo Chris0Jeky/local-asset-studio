@@ -3494,8 +3494,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/tiles/prepare": return self._json(201, tiles.prepare(self.studio, self._body_object()))
             if self.path == "/api/tiles/finish":
                 job = tiles.finish(self.studio, self._body_object().get("job_id")); return self._json(200, {"job": self.studio.public(job)})
-            # Change only one part: prepare stores the close-up of the owner's box; the finished picture follows the run by itself.
+            # Change only one part: prepare stores the close-up of the owner's box; the finished picture follows the run by itself,
+            # and finish asks for it again when the Studio stopped or failed in between. It never runs a model.
             if self.path == "/api/part/prepare": return self._json(201, part_edit.prepare(self.studio, self._body_object()))
+            if self.path == "/api/part/finish": return self._json(200, {"job": self.studio.public(part_edit.finish_again(self.studio, self._body_object()))})
             # A front, side and back sheet becomes a 3D figure on the processor; no model files, no queue.
             if self.path == "/api/figures":
                 job = sheet_figures.make(self.studio, self._body_object().get("asset_id")); return self._json(200, {"job": self.studio.public(job)})

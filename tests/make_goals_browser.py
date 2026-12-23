@@ -49,7 +49,6 @@ class Handler(fixture.Handler):
             if asset: self.path = '/api/assets/%s/file' % asset['id']
         if self.path.startswith('/api/jobs/goal-'):
             job = JOBS[self.path.split('/')[-1]]
-            if job.get('part_edit') and job['status'] == 'completed': job['part_finish'] = {'job_id': 'part-done'}   # the picture is put back a moment after the edit completes
             job.update(status='completed', outputs=[dict(filename='out.png', asset_id='asset-0', media_type='image')])
             return self.json(job)
         if self.path == '/api/jobs/part-done':
@@ -105,6 +104,9 @@ class Handler(fixture.Handler):
         if self.path == '/api/part/prepare':
             data = json.loads(self.rfile.read(length)); fixture.POSTS.append({'path': self.path, 'data': data})
             return self.json({'plan': {'source_asset_id': data['asset_id'], 'box': data['box']}, 'file': UPLOAD, 'width': 1024, 'height': 1024, 'generation_submitted': False}, 201)
+        if self.path == '/api/part/finish':   # as if the Studio had stopped before the picture was put together: the page asks, the first time in vain
+            data = json.loads(self.rfile.read(length)); fixture.POSTS.append({'path': self.path, 'data': data}); job = JOBS[data['job_id']]
+            job['part_finish'] = {'job_id': 'part-done'} if job.get('part_finish') else {'error': 'The disk is full.'}; return self.json({'job': job})
         if self.path == '/api/jobs':
             data = json.loads(self.rfile.read(length))
             if any(data.get('label', '').endswith(x) for x in FAIL_LABEL): return self.json({'error': 'Fixture refusal'}, 400)
@@ -547,6 +549,9 @@ def run(shots):
         assert posted('/api/part/prepare') == [{'asset_id': 'asset-1', 'box': [10, 20, 210, 220]}], posted('/api/part/prepare')
         assert job['part_edit']['box'] == [10, 20, 210, 220] and 'continuation' not in job and job['parent_assets'] == ['asset-1'] and job['batch_count'] == 1, job
         assert {k: job['controls'][k] for k in ('reference', 'width', 'height')} == {'reference': UPLOAD, 'width': 1024, 'height': 1024} and 'one thin red scar' in job['controls']['positive'] and '{' not in job['controls']['positive'] and '[' not in job['controls']['positive'], job
+        # The Studio stopped in between: the page asks for the picture once, shows the reason, keeps the offer over a reload, and one press gets it.
+        page.wait_for_selector('[data-make-putback]', timeout=20000); assert 'The disk is full.' in page.locator('[data-run]').first.inner_text() and len(posted('/api/part/finish')) == 1
+        page.reload(); page.wait_for_selector('[data-make-putback]', timeout=20000); page.locator('[data-make-putback]').click()
         page.wait_for_selector('[data-run="part-done"] [data-ux-open-asset="asset-3"]', timeout=20000); assert not page.locator('[data-run="%s"]' % list(JOBS)[-1]).count(), 'one card, not the close-up beside it'
         page.locator('label:has(#makePart-whole)').click(); page.locator('[data-make-redo="part-done"]').click(); page.wait_for_function('document.querySelector("#makeBox")?.value==="10,20,210,220"'); assert page.is_checked('#makePart-part')
         page.locator('label:has(#makePart-whole)').click()

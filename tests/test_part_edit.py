@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageCms, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app"))
@@ -102,6 +102,25 @@ class RunTests(unittest.TestCase):
         job = self.completed()
         with patch.object(self.studio, "_save", side_effect=OSError("disk full")): part_edit.finish_after_run(self.studio, job)
         self.assertIn("disk full", job["part_finish"]["error"]); self.assertEqual(part_edit.finish(self.studio, job["id"])["status"], "completed")
+
+    def test_the_page_can_ask_again_after_a_stop_or_a_failure(self):
+        job = self.completed(); ask = lambda **body: part_edit.finish_again(self.studio, body)
+        with patch.object(part_edit, "put_back", side_effect=MemoryError("no room")): self.assertIn("no room", ask(job_id=job["id"])["part_finish"]["error"])
+        first = ask(job_id=job["id"])["part_finish"]; self.assertEqual(set(first), {"job_id"}); self.assertEqual(ask(job_id=job["id"])["part_finish"], first)
+        waiting = self.studio.create_job(self.payload(), enqueue=False)["id"]
+        for body, message in (({"job_id": waiting}, "not completed"), ({"job_id": "nope"}, "did not change"), ({"job_id": []}, "did not change"), ({}, "takes job_id"), ({"job_id": job["id"], "x": 1}, "takes job_id")):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, message): ask(**body)
+
+    def test_see_through_pictures_are_refused_and_a_colour_profile_is_kept(self):
+        for mode in ("RGBA", "LA"):
+            clear = picture().convert(mode); clear.putpixel((3, 3), (0,) * len(mode)); asset = self.studio.import_image(mode + ".png", "image/png", png(clear))["asset"]
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "see-through"): part_edit.prepare(self.studio, {"asset_id": asset["id"], "box": BOX})
+        solid = picture().convert("RGBA"); solid.putpixel((3, 3), (1, 2, 3, 255)); asset = self.studio.import_image("solid.png", "image/png", png(solid))["asset"]
+        self.assertEqual(part_edit.prepare(self.studio, {"asset_id": asset["id"], "box": BOX})["plan"]["size"], [400, 600])
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes(); stream = io.BytesIO(); wide = picture(); wide.putpixel((3, 3), (9, 9, 9)); wide.save(stream, "PNG", icc_profile=profile)
+        self.source = self.studio.import_image("wide.png", "image/png", stream.getvalue())["asset"]; self.plan = part_edit.prepare(self.studio, {"asset_id": self.source["id"], "box": BOX})
+        job = self.completed(); part_edit.finish_after_run(self.studio, job); path, _ = self.studio.assets.file_entry(self.studio.jobs[job["part_finish"]["job_id"]]["outputs"][0]["asset_id"])
+        with Image.open(path) as result: self.assertEqual(result.info.get("icc_profile"), profile)
 
     def test_a_request_that_no_longer_fits_its_plan_is_refused_before_anything_is_queued(self):
         before = len(self.studio.jobs); plan = self.plan["plan"]; other = self.studio.upload("other", "image/png", png(picture((1024, 1024))))["file"]
