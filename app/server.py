@@ -92,6 +92,7 @@ HISTORY_OBSERVATION_SECONDS = 4 * 3600  # ceiling while ComfyUI still lists the 
 HISTORY_QUEUE_CHECK_EVERY = 5            # empty history polls (2 s apart) between /queue liveness reads
 HISTORY_UNLISTED_STRIKES = 3             # consecutive unlisted queue reads before the prompt is declared gone
 HISTORY_READ_STRIKES = 3                 # consecutive failed /history reads before observation ends uncertain (#1113); only reads are retried
+HISTORY_SLOW_STRIKES = 20                # the same limit when every one of those reads timed out: ComfyUI is there but busy, so wait about 7 minutes
 TERMINAL_RECEIPTS = ("completed", "failed", "cancelled")  # receipt statuses Resume reconciles from the record, never re-reads
 MAX_JOB_RECORD_BYTES = 8 * 1024**2       # per state/workflow file; recovery never reads an unbounded run record
 MAX_JOB_RECORD_DEPTH = 100              # reject recursive payloads before normalization can rewrite any evidence
@@ -2752,7 +2753,7 @@ class Studio:
 
     def _observe_history(self, job, submission, sampler=None):
         prompt_id = submission["prompt_id"]
-        deadline = time.monotonic() + HISTORY_OBSERVATION_SECONDS; empty_polls = 0; unlisted = 0; read_failures = 0
+        deadline = time.monotonic() + HISTORY_OBSERVATION_SECONDS; empty_polls = 0; unlisted = 0; read_failures = 0; only_slow = True
         while time.monotonic() < deadline:
             with self.lock:
                 if self._tracking_stopped(job): return False
@@ -2769,6 +2770,8 @@ class Studio:
                 # A read is safe to repeat (the prompt is never posted again), so one dropped poll does not end the batch; a ComfyUI
                 # that stays unreadable still ends observation after a bounded number of reads, with the rest of the batch unsent.
                 read_failures += 1; error = (str(exc) or type(exc).__name__)[:200]
+                # A timeout means something accepted the connection and is busy (a model load, a scan of its output folder); a dead ComfyUI refuses at once.
+                only_slow = only_slow and (isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError))
                 # Failures reset after any good read, so a flaky ComfyUI over the 4-hour window would grow this without bound.
                 # Under the lock: HTTP handlers serialize this submission while the worker adds these keys (the backoff sleep stays outside).
                 with self.lock:
@@ -2777,15 +2780,15 @@ class Studio:
                     submission["history_read_error_count"] = submission.get("history_read_error_count", len(kept)) + 1
                     del kept[HISTORY_READ_ERRORS_KEPT:]
                     if len(kept) < HISTORY_READ_ERRORS_KEPT: kept.append({"at": time.time(), "error": error})
-                if read_failures >= HISTORY_READ_STRIKES:
+                if read_failures >= (HISTORY_SLOW_STRIKES if only_slow else HISTORY_READ_STRIKES):
                     with self.lock:
                         if self._tracking_stopped(job): return False
                         job["status"] = "uncertain"; job["message"] = f"Could not observe a known ComfyUI prompt: {read_failures} history reads in a row failed (last: {error}). It was not resubmitted. Use Resume observation when ComfyUI is available."; self._save(job)
                     return False
                 with self.lock:
                     if self._tracking_stopped(job): return False # the owner stopped tracking: no backoff wait before letting go
-                time.sleep(self.history_read_backoff_seconds * read_failures); continue
-            read_failures = 0
+                time.sleep(self.history_read_backoff_seconds * min(read_failures, HISTORY_READ_STRIKES)); continue
+            read_failures = 0; only_slow = True
             if history:
                 # A prompt that finishes between samples (or before the first) still gets one reading at completion.
                 self._sample_gpu_memory(job, submission, sampler); self._settle_gpu_memory(submission)

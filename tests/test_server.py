@@ -539,6 +539,22 @@ class ServerTests(unittest.TestCase):
         with patch.object(server.time,'sleep'): s._run(job)
         self.assertEqual(job['status'],'completed');self.assertEqual(len(job['submissions'][0]['history_read_errors']),4)
 
+    def test_a_slow_comfyui_is_waited_for_longer_than_an_unreachable_one(self):
+        """On a busy PC three reads timed out in 51 s just after the picture was finished (23 Dec 2026); only timeouts in a row earn the longer wait."""
+        start=[{'queue_running':[],'queue_pending':[]},{'prompt_id':'p'}];done={'p':{'status':{'status_str':'success'},'outputs':{}}}
+        slow=[TimeoutError('timed out'),URLError(TimeoutError('timed out'))]*10
+        def run(replies):
+            s=FakeStudio(self.root,start+replies);s.history_read_backoff_seconds=server.HISTORY_READ_BACKOFF_SECONDS
+            job=s.jobs[s.create_job({'preset_id':'demo','controls':{}},enqueue=False)['id']]
+            with patch.object(server.time,'sleep') as sleep: s._run(job)
+            self.assertEqual([args[0] for args,_ in s.requests].count('/prompt'),1);return job,[c.args[0] for c in sleep.call_args_list]
+        job,waits=run(slow[:server.HISTORY_SLOW_STRIKES-1]+[done])
+        self.assertEqual(job['status'],'completed');self.assertEqual(max(waits),server.HISTORY_READ_STRIKES*server.HISTORY_READ_BACKOFF_SECONDS)
+        job,_=run(slow[:server.HISTORY_SLOW_STRIKES]);self.assertEqual(job['status'],'uncertain');self.assertIn('20 history reads in a row failed',job['message'])
+        # A refused connection after slow reads is a ComfyUI that went away; a good read in between starts the count again.
+        job,_=run(slow[:4]+[URLError(ConnectionRefusedError('refused'))]);self.assertEqual(job['status'],'uncertain');self.assertIn('5 history reads',job['message'])
+        job,_=run([URLError('reset'),{}]+slow[:6]+[done]);self.assertEqual(job['status'],'completed')
+
     def test_intermittent_history_read_failures_keep_a_bounded_record_and_a_full_count(self):
         """Each good read resets the strike count, so recorded failures are capped per submission while the count stays exact."""
         flaky=[URLError('flaky'),{}]*(server.HISTORY_READ_ERRORS_KEPT+5)
