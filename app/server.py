@@ -1293,7 +1293,7 @@ class Studio:
         # Advisory evidence: no fault here may block job creation, so anything unexpected becomes an explicit unavailable marker.
         try:
             assets = self.library.manifest().get('assets', []); rows = self.preset_requirements(preset, graph, assets=assets, fingerprints=self.model_fingerprints())
-            return recipe_provenance.build((self.build or {}).get('sha'), preset.get('backend_id', 'primary'), rows, assets, [self.library.models, *(base.resolve() for bases in self.library.extra().values() for base in bases)], references)
+            return recipe_provenance.build((self.build or {}).get('sha'), preset.get('backend_id', 'primary'), rows, assets, [self.library.models, *extra_model_paths.roots(self.library.extra())], references)
         except Exception as exc: return {'unavailable': 'model identity unavailable: ' + (type(exc).__name__ + ': ' + str(exc))[:200]}
 
     def export_recipe(self, job):

@@ -1,8 +1,8 @@
 """Model folders ComfyUI also reads: the `extra_model_paths.yaml` beside its `main.py`. Read only.
 
 ComfyUI loads that file by itself, so a model moved to another drive still works there while a check of `ComfyUI/models`
-alone calls it missing. The Studio looks in these folders too, never installs, links or deletes in them, and prefers the
-copy in the main folder, as ComfyUI does. The runtime has no YAML package, so only the shape ComfyUI documents is read:
+alone calls it missing. The Studio looks in these folders too and never installs, links or deletes in them. The main
+folder's copy wins, as in ComfyUI, except that ComfyUI turns that round for a group marked `is_default`. The runtime has no YAML package, so only the shape ComfyUI documents is read:
 named groups of `key: value` lines, where a value may be a `|` block with one folder per line.
 """
 from __future__ import annotations
@@ -86,13 +86,26 @@ def find(extra, relative):
         try:
             info = path.stat()
             if stat.S_ISREG(info.st_mode) and info.st_size > 0 and path.resolve().is_relative_to(base.resolve()): return path, info
-        except OSError: continue   # an unplugged drive is a file that is not there now
+        except (OSError, RuntimeError): continue   # an unplugged drive is a file that is not there now
     return None
 
 
-def within(extra, path):
-    """Whether a resolved path lies inside one of the extra folders."""
-    return any(Path(path).is_relative_to(base.resolve()) for bases in extra.values() for base in bases)
+def roots(extra):
+    """Every extra folder, resolved; one that cannot be reached now is left out."""
+    found = []
+    for base in (base for bases in extra.values() for base in bases):
+        try: found.append(base.resolve())
+        except (OSError, RuntimeError): continue
+    return found
+
+
+def files(base):
+    """Files below one extra folder. An unplugged drive, a refused folder or a link loop ends the walk, never the library."""
+    try: yield from base.rglob("*")
+    except (OSError, RuntimeError): return
+
+
+def within(extra, path): return any(Path(path).is_relative_to(root) for root in roots(extra))
 
 
 def note(path): return "On this PC in %s, a folder ComfyUI also reads (%s). The Studio uses it there and never copies or deletes it." % (path, NAME)

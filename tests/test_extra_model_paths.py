@@ -68,6 +68,15 @@ class ExtraFolderTests(unittest.TestCase):
         self.moved(b'something else'); row = self.requirements(self.studio())[MOVED]
         self.assertTrue(row['present']); self.assertEqual(row['pin_mismatch']['observed_bytes'], 14)
 
+    def test_a_drive_that_fails_during_the_walk_leaves_the_library_readable(self):
+        self.moved(); library = self.studio().library; real = Path.resolve
+        def broken(path, *args, **kwargs):
+            if 'other' in path.parts: raise OSError('the network name is gone')
+            return real(path, *args, **kwargs)
+        with patch.object(Path, 'resolve', broken): snapshot = library.snapshot(); self.assertFalse(extra_model_paths.within(library.extra(), self.root))
+        self.assertFalse(snapshot['assets'][0]['present'])
+        with patch.object(Path, 'rglob', side_effect=OSError('the network name is gone')) as walk: self.assertEqual(list(extra_model_paths.files(self.root)), []); walk.assert_called_once()
+
     def test_an_unreadable_list_says_so_instead_of_only_missing(self):
         self.moved(); self.listing('drive\n'); studio = self.studio(); row = self.requirements(studio)[MOVED]
         self.assertFalse(row['present']); self.assertIn('extra_model_paths.yaml could not be read', row['note']); self.assertIn('could not be read', studio.library.snapshot()['extra_folders_problem'])

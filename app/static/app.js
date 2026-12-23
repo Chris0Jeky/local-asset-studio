@@ -746,14 +746,14 @@ function currentModelStatus(){const v=$('#modelStatus')?.value;return MODEL_STAT
 function readStoredModelStatus(){try{if(typeof localStorage==='undefined')return 'all';const v=localStorage.getItem(MODEL_STATUS_KEY);return MODEL_STATUSES.includes(v)?v:'all';}catch{return 'all';}}
 function writeStoredModelStatus(value){try{if(typeof localStorage!=='undefined')localStorage.setItem(MODEL_STATUS_KEY,value);}catch{}}
 function restoreModelStatus(){const select=$('#modelStatus');if(select)select.value=readStoredModelStatus();}
-function assetNeedsAction(a){return a?.verified!==true&&!a?.elsewhere;}
-function modelStatusMatch(a,status){if(status==='installed')return a?.verified===true||!!a?.elsewhere;if(status==='action')return assetNeedsAction(a);return true;}
+function assetNeedsAction(a){return a?.verified!==true&&!(a?.elsewhere&&a.size_matches);}
+function modelStatusMatch(a,status){if(status==='installed')return a?.verified===true||!!(a?.elsewhere&&a.size_matches);if(status==='action')return assetNeedsAction(a);return true;}
 // Inventory rows spell the on-disk relative path while curated assets spell the portable
 // manifest path (relative_model_path); on a Windows library root both name the same file
 // despite separators or case. Canonicalize only for this status classification; installation paths are untouched.
 function libraryRootIsWindows(root){return typeof root==='string'&&(/^[A-Za-z]:[\\/]/.test(root)||root.startsWith('\\\\')||root.startsWith('//'));}
 function canonicalModelRel(value,windows){const s=String(value??'');return windows?s.replace(/\\/g,'/').toLowerCase():s;}
-function inventoryNeedsAction(m,assets,root){const windows=libraryRootIsWindows(root??(typeof library!=='undefined'?library?.model_root:undefined));const key=canonicalModelRel(m?.file,windows);const match=(assets||[]).find(a=>canonicalModelRel(a?.file,windows)===key);return !!match&&match.verified!==true&&!match.elsewhere;}
+function inventoryNeedsAction(m,assets,root){const windows=libraryRootIsWindows(root??(typeof library!=='undefined'?library?.model_root:undefined));const key=canonicalModelRel(m?.file,windows);const match=(assets||[]).find(a=>canonicalModelRel(a?.file,windows)===key);return !!match&&assetNeedsAction(match);}
 function renderInventory(){if(!library)return;const q=$('#modelSearch').value.toLowerCase(),top=($('#curatedModelSearch')?.value||'').toLowerCase(),status=currentModelStatus(),assets=library.assets||[];const rows=library.inventory.filter(m=>m.file.toLowerCase().includes(q)&&m.file.toLowerCase().includes(top)&&(status==='all'||(status==='action'?inventoryNeedsAction(m,assets):!inventoryNeedsAction(m,assets))));$('#inventory').innerHTML=(library.extra_folders_problem?'<p class="disabledReason">'+esc(library.extra_folders_problem)+'</p>':'')+rows.map(m=>'<div class="inventory-row"><code>'+esc(m.file)+(m.elsewhere?' · '+esc(m.elsewhere):'')+'</code><span>'+gib(m.bytes)+'</span></div>').join('')||'<p class="muted">No matching installed weights.</p>';const count=$('#modelCount');if(count)count.textContent=rows.length+' of '+library.inventory.length+(status==='action'?' need action':status==='installed'?' installed':' shown');}
 // What each model file unlocks: looks (/api/looks) and recipes (/api/recipes), joined through the recipe's own file requirements
 // (/api/inspect/<recipe>, cached per page) and the adapter names in its controls. Read-only; until it loads the cards carry no "Used by" line.
@@ -823,7 +823,7 @@ function renderCuratedModels(){
   const card=a=>{
       const d=a.download||{},active=['queued','downloading','verifying'].includes(d.status)&&Date.now()/1000-d.updated_at<180,u=use.get(a.id);
       const pinOnly=a.installable!==true,dir=a.status==='invalid_pin'?'':String(a.path||'').replace(/[\\/][^\\/]*$/,'')||(library.model_root?library.model_root+'/'+String(a.file||'').replace(/\/?[^/]*$/,''):'');
-      const state=a.verified?'SHA-256 verified':a.elsewhere?'Present · other folder':a.verification==='linked-path-refused'?'Linked folder · not managed':pinOnly?(a.present?'Present · pin only':'Pin only · not installed'):a.present?'Present · verify file':active?d.status:'Not installed';
+      const state=a.verified?'SHA-256 verified':a.elsewhere?(a.size_matches?'Present · other folder':'Other folder · size differs from its pin'):a.verification==='linked-path-refused'?'Linked folder · not managed':pinOnly?(a.present?'Present · pin only':'Pin only · not installed'):a.present?'Present · verify file':active?d.status:'Not installed';
       let host='';try{host=new URL(a.source).hostname;}catch{}
       const usedBy=u&&(u.looks.length||u.recipes.length)?'<p class="model-used" title="'+esc([...u.looks.map(x=>x.name),...u.recipes.map(x=>'recipe: '+x.name)].join('\n'))+'">Used by: '+[u.looks.length?listed(u.looks,4):'',u.recipes.length?'recipes '+listed(u.recipes,3):''].filter(Boolean).join(' · ')+'</p>':'';
       // A missing file says where it comes from and where it goes; the install button below appears enabled only where the library marks the file installable.

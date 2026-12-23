@@ -11,6 +11,10 @@
   `H:/ComfyUI-models` on 3 December 2026. ComfyUI reads them there through `extra_model_paths.yaml`; the Studio looked only in `ComfyUI/models`
   and called them missing, and an earlier entry of this file wrongly said they were gone. The Studio now reads the same list
   (`app/extra_model_paths.py`): all 24 are listed with their path, and Install refuses to fetch a second copy.
+- **One picture to 3D, run once with that lighthouse keeper.** Pressed in Make at 390 px on the RX 9070 XT, primary ComfyUI, nothing
+  downloaded: job `31712a01-cfec-4604-84be-e52496ba5d99`, prompt `2337ca78-12f5-48fa-9138-6d908836a129`, 240 s (the page said about 49 s),
+  947,169 triangles, 28 MB, no display driver reset. It imported and rendered in Blender 5.4. Seen by an agent only: hands, boots and coat have real
+  shape, well beyond the figure built from the sheet, but the colours are streaked and speckled and small holes show. Not tried in Godot.
 - **A run stopped from outside says so.** ComfyUI's `lf_spill_guard` interrupted a run while another program shared the card, and
   the Studio called it an execution error. It now says the run was stopped from outside and can be sent again.
 - **Scar trial.** Twelve pictures of one invented woman, six ways, scored blind by two agents that did not know the method (24

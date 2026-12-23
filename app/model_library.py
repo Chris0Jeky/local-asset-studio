@@ -183,7 +183,7 @@ class ModelLibrary:
                   else 'pin-only-manual-verification' if blocked else 'explicit-reverification-required')
         item.update(path=str(path), present=present, size_matches=matches, verified=verified,
                     verification=reason, installable=blocked is None, install_note=blocked, download=receipt)
-        if moved: item.update(elsewhere=str(moved), installable=False, install_note=extra_model_paths.note(moved))
+        if moved: item.update(elsewhere=str(moved), verification='kept-in-another-folder', installable=False, install_note=extra_model_paths.note(moved))
         return item
 
     def snapshot(self):
@@ -207,8 +207,8 @@ class ModelLibrary:
         listed = {item["file"] for item in inventory}
         for folder, bases in extra.items():
             for base in bases:
-                if base.resolve().is_relative_to(self.models): continue   # a checkout that points back at this library
-                for path in base.rglob("*"):
+                if any(root.is_relative_to(self.models) for root in extra_model_paths.roots({folder: [base]})): continue   # a checkout that points back at this library
+                for path in extra_model_paths.files(base):
                     file = folder + "/" + path.relative_to(base).as_posix()
                     if file in listed or path.suffix.lower() not in SUFFIXES: continue
                     try:
