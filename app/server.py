@@ -2486,6 +2486,16 @@ class Studio:
         return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
     @staticmethod
+    def _stopped_failure(card_full):
+        """A prompt ComfyUI was told to interrupt, when the Studio did not ask for it. Nothing in the recipe failed."""
+        return {"kind": "stopped_outside", "title": "Stopped: the graphics card was full" if card_full else "Stopped before it finished",
+                "summary": "The graphics card ran out of room while this was running, and the run was stopped." if card_full
+                    else "Something outside the Studio told ComfyUI to stop this run.",
+                "action": ("Your recipe did not cause an error. Close other programs that use the graphics card (games, 3D tools, other AI tools), then run it again."
+                    if card_full else "Your recipe did not cause an error. You can run it again."),
+                "detail": "ComfyUI reported execution_interrupted. The Studio had not asked it to stop, and it was not sent again."}
+
+    @staticmethod
     def _execution_failure(detail):
         """Turn a ComfyUI execution error into a cautious, user-facing diagnosis."""
         detail = detail if isinstance(detail, dict) else {}
@@ -2762,6 +2772,13 @@ class Studio:
                     errors = [m[1] for m in status.get("messages", []) if isinstance(m, list) and len(m) > 1 and m[0] == "execution_error" and isinstance(m[1], dict)]
                     detail = errors[-1] if errors else {}
                     submission["status"] = "failed"
+                    if not errors and job_cancel.interrupted(history):
+                        # Interrupted, but not by this Studio's cancel: a memory guard in ComfyUI or another program did it.
+                        gpu = submission.get("gpu_memory")
+                        job["failure"] = self._stopped_failure(isinstance(gpu, dict) and gpu.get("spilled") is True)
+                        message = f"{job['failure']['summary']} {job['failure']['action']}"
+                        self._record_history_failure(job, submission, message)
+                        raise StudioError(message)
                     job["failure"] = self._execution_failure(detail)
                     detail_text = f"{detail.get('node_type', '')}: {detail.get('exception_message', '')}".strip(': ')
                     label = "ComfyUI model-swap fault; running the same job again is safe" if job["failure"].get("kind") == "model_swap_fault" else "ComfyUI reported an execution error"
