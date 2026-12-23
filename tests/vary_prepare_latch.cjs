@@ -306,7 +306,7 @@ test('Make keeps disabled Vary visible with its linked reason (#1510)',()=>{
   const markup='<button type="button" disabled aria-describedby="vary-why">Vary</button><small id="vary-why">Needs a source picture.</small>';
   const box={state:{varying:new Set(),varyHeld:new Set(),polish:{},polishing:new Set()},escape:String,POLISH:{},
     window:{StudioWorkbench:{varyMarkup:()=>markup}},document:{createElement:()=>({innerHTML:'',querySelector:()=>({disabled:true}),querySelectorAll:()=>[]})},
-    marks:()=>'',characterMarkup:()=>'',polishKinds:()=>[],merged:()=>false};
+    marks:()=>'',characterMarkup:()=>'',polishKinds:()=>[],merged:()=>false,SHEET:'character-sheet-klein-9b'};
   const start=makeSource.indexOf('  function actions('),end=makeSource.indexOf('\n  // My character',start);
   const actions=vm.runInNewContext(makeSource.slice(start,end)+';actions',box),html=actions({id:'job'},{asset_id:'asset'});
   assert.ok(html.includes(markup),'disabled Vary and its aria-describedby hint stay on the card');
