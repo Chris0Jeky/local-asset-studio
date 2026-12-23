@@ -89,6 +89,7 @@
   // Structural draft envelope only. The server rechecks plan identity, source bytes and
   // prepared input before admission; restoring a draft never certifies those files.
   function normalizePrepared(recipe){
+    if(recipe.part_edit!=null)return null;   // a marked part is made and put back in Make; run from here it would stop at the close-up
     const kinds=['tile','parallax'].filter(k=>recipe[k]!=null);
     if(!kinds.length)return {};
     if(kinds.length!==1||recipe.continuation!=null)return null;

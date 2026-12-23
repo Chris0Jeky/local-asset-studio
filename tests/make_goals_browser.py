@@ -51,6 +51,8 @@ class Handler(fixture.Handler):
             job = JOBS[self.path.split('/')[-1]]
             job.update(status='completed', outputs=[dict(filename='out.png', asset_id='asset-0', media_type='image')])
             return self.json(job)
+        if self.path == '/api/jobs/part-done':
+            return self.json(dict(id='part-done', operation='part.finish.v1', status='completed', created_at=1789228800, preset_id='part-edit', controls={}, batch_count=1, label='Make · Change a picture', outputs=[dict(filename='changed.png', asset_id='asset-3', media_type='image')]))
         return super().do_GET()
 
     def do_POST(self):
@@ -99,6 +101,12 @@ class Handler(fixture.Handler):
             job = JOBS.setdefault('figure-0', dict(id='figure-0', operation='sheet.figure.v1', status='completed', created_at=1789228800, preset_id='sheet-figure', controls={}, batch_count=1, message='3D figure built',
                                                    parent_assets=[data['asset_id']], outputs=[dict(filename='figure.glb', asset_id='asset-0', media_type='3d')]))
             return self.json({'job': job})
+        if self.path == '/api/part/prepare':
+            data = json.loads(self.rfile.read(length)); fixture.POSTS.append({'path': self.path, 'data': data})
+            return self.json({'plan': {'source_asset_id': data['asset_id'], 'box': data['box']}, 'file': UPLOAD, 'width': 1024, 'height': 1024, 'generation_submitted': False}, 201)
+        if self.path == '/api/part/finish':   # as if the Studio had stopped before the picture was put together: the page asks, the first time in vain
+            data = json.loads(self.rfile.read(length)); fixture.POSTS.append({'path': self.path, 'data': data}); job = JOBS[data['job_id']]
+            job['part_finish'] = {'job_id': 'part-done'} if job.get('part_finish') else {'error': 'The disk is full.'}; return self.json({'job': job})
         if self.path == '/api/jobs':
             data = json.loads(self.rfile.read(length))
             if any(data.get('label', '').endswith(x) for x in FAIL_LABEL): return self.json({'error': 'Fixture refusal'}, 400)
@@ -525,6 +533,29 @@ def run(shots):
         goal('edit'); page.locator('#makeF-change').fill('give her a red scarf'); shot('goal-edit')
         job = generate()[0]; assert job['preset_id'] == 'flux-edit' and 'give her a red scarf' in job['controls']['positive'] and '[' not in job['controls']['positive'], job
         clicks['edit'] = 3
+        # Only the part I mark: a dragged box travels as picture pixels, and the card ends on the picture with the part put back, not on the close-up.
+        page.locator('label:has(#makePart-part)').click(); page.wait_for_function('document.querySelector("#makePartPick img")?.naturalWidth>0')
+        assert page.locator('#makeGenerate').is_disabled() and 'Mark the part to change first' in page.locator('#makeWhy').inner_text()
+        full = page.evaluate('(()=>{const i=document.querySelector("#makePartPick img");return [i.naturalWidth,i.naturalHeight]})()')
+        def drag(x0, y0, x1, y1):
+            page.locator('#makePartPick').evaluate('e=>e.scrollIntoView({block:"center"})'); spot = page.locator('#makePartPick img').bounding_box()
+            page.mouse.move(spot['x'] + spot['width'] * x0, spot['y'] + spot['height'] * y0); page.mouse.down(); page.mouse.move(spot['x'] + spot['width'] * x1, spot['y'] + spot['height'] * y1, steps=5); page.mouse.up()
+        drag(.75, .5, .25, .25); box = [int(v) for v in page.locator('#makeBox').input_value().split(',')]
+        assert all(abs(a - b) <= 4 for a, b in zip(box, (full[0] * .25, full[1] * .25, full[0] * .75, full[1] * .5))), (box, full)
+        assert page.locator('.make-part-box').is_visible() and not page.locator('#makeGenerate').is_disabled(); shot('goal-edit-part', '#makePartPick')
+        drag(.5, .5, .5, .5); assert page.locator('#makeGenerate').is_disabled() and page.locator('#makeBox').input_value() == '' and not page.locator('.make-part-box').is_visible(), 'a click is no box'
+        page.locator('.make-part summary').click(); page.locator('#makeBox').fill('10, 20, 210, 220'); page.locator('#makeBox').press('Tab'); assert page.locator('.make-part-box').is_visible()
+        page.locator('#makeF-change').fill('one thin red scar'); job = generate()[0]
+        assert posted('/api/part/prepare') == [{'asset_id': 'asset-1', 'box': [10, 20, 210, 220]}], posted('/api/part/prepare')
+        assert job['part_edit']['box'] == [10, 20, 210, 220] and 'continuation' not in job and job['parent_assets'] == ['asset-1'] and job['batch_count'] == 1, job
+        assert {k: job['controls'][k] for k in ('reference', 'width', 'height')} == {'reference': UPLOAD, 'width': 1024, 'height': 1024} and 'one thin red scar' in job['controls']['positive'] and '{' not in job['controls']['positive'] and '[' not in job['controls']['positive'], job
+        # The Studio stopped in between: the page asks for the picture once, shows the reason, keeps the offer over a reload, and one press gets it.
+        page.wait_for_selector('[data-make-putback]', timeout=20000); assert 'The disk is full.' in page.locator('[data-run]').first.inner_text() and len(posted('/api/part/finish')) == 1
+        page.reload(); page.wait_for_selector('[data-make-putback]', timeout=20000); page.locator('[data-make-putback]').click()
+        page.wait_for_selector('[data-run="part-done"] [data-ux-open-asset="asset-3"]', timeout=20000); assert not page.locator('[data-run="%s"]' % list(JOBS)[-1]).count(), 'one card, not the close-up beside it'
+        page.locator('label:has(#makePart-whole)').click(); page.locator('[data-make-redo="part-done"]').click(); page.wait_for_function('document.querySelector("#makeBox")?.value==="10,20,210,220"'); assert page.is_checked('#makePart-part')
+        page.locator('label:has(#makePart-whole)').click()
+        clicks['edit one part'] = 5
         # Fix or upscale: the one-press polish route.
         # A fix that cannot run here is not preselected, cannot be chosen, and its reason speaks Make's words (audit N9).
         page.evaluate('''()=>{window.realPlan=StudioWorkbench.polishPlan;StudioWorkbench.polishPlan=(id,kind)=>kind==="face"&&id==="asset-1"?Promise.resolve({ok:false,reason:"Fix face repaints with an anime model, which does not match Z-Image. Use Continue with this."}):window.realPlan(id,kind);}''')

@@ -259,7 +259,7 @@ test('Make single and comparison pictures show the recorded quiet-left diagnosti
     const job={id:'job-1',status:'completed',controls:{seed:4},look:{id:'look-night-shift',name:'<Night Shift>',revision:2,options:{quiet_wall:true}},outputs:[output]};
     const runs=[{job,look:'Night Shift',scene:'A room'}],cards=[{group,id:'job-1',runs}];let rendered='';
     const box={children:[],contains:()=>false,querySelectorAll:()=>[]};
-    const context={state:{runs},window:{},runCards:()=>cards,q:()=>box,planPolish(){},layout(){},runTitle(){},tick(){},observing:()=>false,
+    const context={state:{runs},window:{},runCards:()=>cards,q:()=>box,planPolish(){},layout(){},runTitle(){},tick(){},observing:()=>false,joining:()=>false,
       FINAL:['completed'],words:job=>job.status,picture:()=>true,pictureTitle:String,escape:String,esc:s=>String(s).replaceAll('<','&lt;'),
       recovery:()=>'',marks:()=>'',characterMarkup:()=>'',actions:()=>'',selectedOf:()=>null,draftRun:()=>false,
       document:{activeElement:{},createElement:()=>({children:[],set innerHTML(value){rendered=value;}})}};
@@ -427,7 +427,7 @@ test('the slow-state hint needs a well-measured usual time and a large overrun, 
 });
 
 test('a waiting card names how many runs are ahead, and a moved position redraws the card',()=>{
-  const words=vm.runInNewContext(make.match(/  function words\(job\).*\n/)[0]+';words',{});
+  const words=vm.runInNewContext(make.match(/  function words\(job\).*\n/)[0]+';words',{joining:()=>false});
   assert.equal(words({status:'queued',queue_ahead:2}),'Waiting its turn · 2 ahead');
   assert.equal(words({status:'queued',queue_ahead:0}),'Waiting its turn');
   assert.equal(words({status:'queued'}),'Waiting its turn');
@@ -438,7 +438,7 @@ test('a waiting card names how many runs are ahead, and a moved position redraws
 test('a hidden tab polls unfinished runs every 15 s, reads once on return, and keeps failure back-off',async()=>{
   const queue=[],listeners={},doc={hidden:true,addEventListener:(k,fn)=>{listeners[k]=fn;}},requests=[];let fail=false;
   const run={job:{id:'a',status:'running'}},state={runs:[run]};
-  const context={state,document:doc,privacyEpoch:0,observing:r=>r.job.status==='running',runPrivacy:()=>'regular',requestPrivacy:()=>({}),
+  const context={state,document:doc,privacyEpoch:0,joining:()=>false,observing:r=>r.job.status==='running',runPrivacy:()=>'regular',requestPrivacy:()=>({}),
     renderRuns(){},remember(){},refreshPickers(){},json:async url=>{requests.push(url);if(fail)throw Error('down');return {id:'a',status:'running'};},
     setTimeout:(fn,delay)=>{const t={fn,delay};queue.push(t);return t;},clearTimeout:t=>{const i=queue.indexOf(t);if(i>=0)queue.splice(i,1);}};
   context.globalThis=context;

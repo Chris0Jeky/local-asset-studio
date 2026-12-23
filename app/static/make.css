@@ -165,3 +165,6 @@
 @media(max-width:700px){.make-continue-grid{grid-template-columns:1fr;gap:14px}.make-continue summary span{display:block;margin:4px 0 0}}
 /* The Private bar is a second row under the header on a phone; a step or run brought into view stops below both. */
 @media(max-width:700px){.studio-shell:has(.privacy-bar) :is(.make-step,.make-run){scroll-margin-top:calc(var(--top,58px) + 44px)}}
+/* Only the part I mark: a box dragged over the whole picture. A drag here marks, it does not scroll the page. */
+.make-part{display:grid;gap:6px;margin:4px 0 12px}.make-part-pick{position:relative;width:fit-content;max-width:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.make-part-pick img{display:block;max-width:100%;max-height:min(60vh,520px);border-radius:8px}.make-part-box{position:absolute;box-sizing:border-box;border:2px solid var(--accent);box-shadow:0 0 0 1px #000a,inset 0 0 0 1px #000a;border-radius:3px;pointer-events:none}

@@ -19,7 +19,7 @@ function setup({total=150,assets}={}){
     classified:v=>v?.privacy==='private'?'private':'regular',requestPrivacy:(scope,privacy='regular')=>({scope,privacy}),say:text=>said.push(text),
     usePrivacy:()=>true,runPrivacy:r=>r.privacy||'regular',GOALS:[{id:'edit',intent:'edit'}],POLISH:{},PE:()=>null,remember(){},render(){},
     makeStorage:{getItem:()=>null},fillsKey:id=>'k'+id,usableCharacters:()=>context.characters||[],lookPictures:()=>[],goal:()=>({intent:'edit'}),
-    view:{querySelectorAll:()=>context.boxes||[]}};
+    boxOf:()=>null,view:{querySelectorAll:()=>context.boxes||[]}};
   context.state={grids:{},library:null,found:{},agentsAny:null,queries:{},allPictures:false,pick:null,pose:null,form:{},review:{}};
   context.selectionReply=body=>({items:body.ids.map(id=>({id,state:'missing',asset:null}))});
   context.json=async(url,body,captured)=>{

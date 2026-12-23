@@ -447,7 +447,8 @@ Owner ask (16 October 2026): "the user should be able to do it without much conf
   - **Make this my character…**: every finished picture with an asset id offers it regardless of review, including Compare
     pictures. Saving changes no review and submits nothing. A canon still says **Canon of** its character; **Line-up** remains
     canon first, then kept descendants.
-  - **Change one thing** (`flux-edit`): one field. **Fix or upscale**: Fix face, Fix hands and details or Upscale 2×. These
+  - **Change one thing** (`flux-edit`): one field. **Only the part I mark** adds a box dragged on the picture (or typed): `app/part_edit.py` edits it
+    as a 1024 px close-up and puts it back, so nothing outside the box changes; the card shows the finished picture; after a stop in between, the page asks for it once (`/api/part/finish`) and then offers Try again. **Fix or upscale**: Fix face, Fix hands and details or Upscale 2×. These
     are the existing one-press polish routes (Anima pictures send Fix face and Fix hands to the same repaint, so they show as one **Fix face and hands** button with a keep-the-original warning; round 5, #1492), and a route that does not fit the picture gives its reason. **Animate**
     (`wan22-i2v`): a motion field and a length (Short, 17 frames, about 0.7 s; Longer, 33 frames, about 1.4 s; held modes are
     not offered). **Picture to 3D**: one choice. A front, side and back sheet is built by the Studio itself (`app/sheet_figures.py`,
@@ -473,6 +474,7 @@ Clicks to Generate, Generate included (fixture mode; the journeys read Generate 
 | Animate a picture | 3 clicks (tile, picture, Prepare in Create) + motion typed in Create + Generate | 2 clicks + motion + Generate | `tests/make_goals_browser.py` |
 | Picture to 3D | 3 clicks + Generate | 2 clicks + Generate | `tests/make_goals_browser.py` |
 | Change one thing | 3 clicks + fill the bracket in the prompt + Generate | 2 clicks + one field + Generate | `tests/make_goals_browser.py` |
+| Change only a marked part | not possible in Make | 3 clicks + a dragged box + one field + Generate | `tests/make_goals_browser.py` |
 | Fix or upscale | 3 clicks + Generate in Create (or the result card's one-press buttons) | 3 clicks (tile, picture, fix) + Generate | `tests/make_goals_browser.py` |
 
 The use-case suite holds its cap of 24. Restyle and Combine were rewritten to the Make flow, and `make-compare-looks` is

@@ -62,7 +62,8 @@
   const polishName=(id,kind)=>kind==='face'&&merged(id)?MERGED:POLISH[kind];
   const polishKinds=id=>Object.keys(POLISH).filter(k=>!(k==='details'&&merged(id)));
   try{const saved=JSON.parse(makeStorage.getItem('studio.make')||'{}');if(GOALS.some(g=>g.id===saved.goal))state.goal=saved.goal;if(typeof saved.look==='string')state.look=saved.look;}catch{}
-  const observing=run=>run.lost||!FINAL.includes(run.job.status)||run.job.status==='uncertain'&&run.job.tracking_disposition?.status!=='stopped';
+  // An edited close-up whose picture is still to be put together (app/part_edit.py): the run is not over until that is done or has failed.
+  const observing=run=>run.lost||joining(run.job)||!FINAL.includes(run.job.status)||run.job.status==='uncertain'&&run.job.tracking_disposition?.status!=='stopped',joining=job=>!!job.part_edit&&job.status==='completed'&&!job.part_finish?.error;
   // Keep the newest six cards, plus every card still being observed; a Compare stays whole, including in storage.
   const runCards=runs=>{const cards=[],groups=new Map();for(const run of runs){let card=run.group&&groups.get(run.group);
     if(!card){card={group:run.group||null,id:run.group||run.job.id,runs:[]};cards.push(card);if(run.group)groups.set(run.group,card);}card.runs.push(run);}
@@ -672,15 +673,25 @@
   }
   const reviewOf=id=>state.review[id]??(typeof assetState!=='undefined'&&assetState?.assets?.find(x=>x.id===id)?.review)??'unreviewed';
   const timers=new Map();
-  const stamp=job=>job.status+'|'+(job.outputs||[]).map(o=>o.asset_id||'').join(',')+'|'+(job.message||'')+'|'+(job.tracking_disposition?.status||'')+'|'+(job.queue_ahead??'');
+  const stamp=job=>job.status+'|'+(job.outputs||[]).map(o=>o.asset_id||'').join(',')+'|'+(job.message||'')+'|'+(job.tracking_disposition?.status||'')+'|'+(job.queue_ahead??'')+'|'+(job.part_finish?.error||'');
   // A failed read is not the end of a run (#1438): it keeps checking, backing off to 30 s, and says so on its card.
   // A hidden tab reads unfinished runs every 15 s instead of 2.5 s (#1764): still often enough for the tab title's finish tick, and
   // one immediate read on return. Failure back-off is unchanged.
   const POLL=2500,POLL_MAX=30000,POLL_HIDDEN=15000;
   globalThis.document?.addEventListener?.('visibilitychange',()=>{if(!document.hidden)for(const run of state.runs)if(observing(run))poll(run.job.id);});
+  // A refusal is an answer; no answer at all is left to the poll's own back-off.
+  const putBack=async(id,run)=>{try{return (await json('/api/part/finish',{job_id:id},requestPrivacy(runPrivacy(run)))).job;}catch(error){if(error.status===undefined)throw error;return{part_finish:{error:error.message}};}};
   function poll(id,misses=0){clearTimeout(timers.get(id));timers.set(id,setTimeout(async()=>{
     const run=state.runs.find(r=>r.job.id===id),epoch=privacyEpoch;if(!run){timers.delete(id);return;}
-    try{const job=await json('/api/jobs/'+encodeURIComponent(id),undefined,requestPrivacy(runPrivacy(run)));if(epoch!==privacyEpoch||!state.runs.includes(run))return;const changed=stamp(job)!==stamp(run.job)||run.lost;run.job={...job,privacy:job.privacy||runPrivacy(run)};run.lost=false;
+    try{const job=await json('/api/jobs/'+encodeURIComponent(id),undefined,requestPrivacy(runPrivacy(run)));if(epoch!==privacyEpoch||!state.runs.includes(run))return;
+      // Only the part I mark: the run is a close-up; the picture with it put back is its own run, and that is what the card shows. When it is
+      // not there by the second look, the Studio stopped before it could be made: ask for it; the answer is the picture or the reason.
+      if(joining(job)&&joining(run.job)&&!job.part_finish?.job_id){const asked=await putBack(id,run);if(epoch!==privacyEpoch||!state.runs.includes(run))return;Object.assign(job,asked);}
+      const changed=stamp(job)!==stamp(run.job)||run.lost;run.job={...job,privacy:job.privacy||runPrivacy(run)};run.lost=false;
+      if(joining(job)){
+        if(job.part_finish?.job_id){const done=await json('/api/jobs/'+encodeURIComponent(job.part_finish.job_id),undefined,requestPrivacy(runPrivacy(run)));if(epoch!==privacyEpoch||!state.runs.includes(run))return;
+          timers.delete(id);state.runs=state.runs.filter(r=>r===run||r.job.id!==done.id);run.job={...done,privacy:done.privacy||runPrivacy(run)};renderRuns();remember();state.pictures=null;refreshPickers();return;}
+        if(changed)renderRuns();poll(id);return;}
       // Redraw only when something changed, so a poll never resets an open menu or steals keyboard focus.
       if(changed){renderRuns();remember();if(job.outputs?.some(o=>o.asset_id)){state.pictures=null;refreshPickers();}}
       if(observing(run))poll(id,run.job.status==='uncertain'?4:0);else timers.delete(id);}
@@ -720,7 +731,7 @@
       const turn=job.status==='queued'?turnSeconds(run,state.runs,now):null,text=runClock(job,estimates.get(job.id),now)||(turn==null?'':'about '+Math.max(1,Math.round(turn/60))+' min'),shown=text?' · '+text:'';live||=!!text||pending;if(el.textContent!==shown)el.textContent=shown;
       const slow=el.closest?.('[data-run]')?.querySelector('[data-make-slow]');if(slow){const on=slowRun(job,estimates.get(job.id),now);if(slow.hidden===on){slow.hidden=!on;slow.textContent=on?SLOW:'';}}}
     runTitle();clockTimer=live?setTimeout(tick,1000):0;}
-  function words(job){return({queued:'Waiting its turn'+(job.queue_ahead>0?' · '+job.queue_ahead+' ahead':''),waiting:'Waiting for memory',submitting:'Sending',running:'Painting',observing:'Painting',completed:'Done',failed:'Did not finish',partial:'Some pictures did not finish',uncertain:'Outcome unknown: nothing was sent again',cancelled:'Cancelled',not_submitted:'Not sent'})[job.status]||job.status;}
+  function words(job){return joining(job)?'Putting it back':({queued:'Waiting its turn'+(job.queue_ahead>0?' · '+job.queue_ahead+' ahead':''),waiting:'Waiting for memory',submitting:'Sending',running:'Painting',observing:'Painting',completed:'Done',failed:'Did not finish',partial:'Some pictures did not finish',uncertain:'Outcome unknown: nothing was sent again',cancelled:'Cancelled',not_submitted:'Not sent'})[job.status]||job.status;}
   // An uncertain or partial run offers what the full editor's Problems list offers, on its own card: Resume observation reads
   // ComfyUI again for the retained prompt IDs, Stop tracking records a reason. Neither ever sends the picture again.
   function recovery(job){
@@ -925,8 +936,8 @@
       const {job,look,scene,tuned,title,lost}=runs[0];
       return '<article class="make-run" data-run="'+escape(job.id)+'"><header><div><b>'+escape(pictureTitle(scene||title||job.controls?.positive||look,job.created_at))+'</b>'+(scene?'<small>'+escape(scene)+'</small>':look&&!scene?'<small>'+escape(look)+'</small>':'')+(tuned?'<small class="make-tuned">'+escape(tuned)+'</small>':'')+'</div><span class="make-run-state '+escape(lost?'uncertain':job.status)+'">'+escape(lost?'Lost contact with this run; still checking':words(job))+(lost?'':'<span data-make-clock="'+escape(job.id)+'" aria-hidden="true"></span>')+'</span></header>'+(lost?'':'<p class="make-warn" data-make-slow hidden></p>')
       +(scene?'<div class="make-run-tools">'+(draftRun(runs[0])?'<button type="button" data-make-final="'+escape(job.id)+'">Make the final</button>':'')+'<button type="button" data-make-rerun="'+escape(job.id)+'">Edit and re-run</button><button type="button" data-make-another="'+escape(job.id)+'">Same words, another look</button></div>':runs[0].redo?'<div class="make-run-tools"><button type="button" data-make-redo="'+escape(job.id)+'">Edit and re-run</button></div>':'')
-      +(job.status==='failed'&&job.message?'<p class="make-warn">'+escape(job.message)+'</p>':'')+(lost?'':recovery(job))
-      +'<div class="make-outputs">'+(job.outputs||[]).map((o,i)=>!picture(o)?other(job,o):'<figure'+(o.asset_id&&o.asset_id===selectedOf(job)?' class="make-selected"':'')+'>'+img(job,o,i,look)+actions(job,o)+'</figure>').join('')+pending(job)+'</div></article>';});
+      +(job.status==='failed'&&job.message?'<p class="make-warn">'+escape(job.message)+'</p>':'')+(job.part_finish?.error?'<p class="make-warn">This is the close-up only; it could not be put back: '+escape(job.part_finish.error)+' <button type="button" data-make-putback="'+escape(job.id)+'">Try again</button></p>':'')+(lost?'':recovery(job))
+      +'<div class="make-outputs">'+(joining(job)?[]:job.outputs||[]).map((o,i)=>!picture(o)?other(job,o):'<figure'+(o.asset_id&&o.asset_id===selectedOf(job)?' class="make-selected"':'')+'>'+img(job,o,i,look)+actions(job,o)+'</figure>').join('')+pending(job)+'</div></article>';});
     const focus=document.activeElement,key=e=>(e.closest('[data-run]')?.dataset.run||'')+'|'+e.tagName+'|'+JSON.stringify({...e.dataset})+'|'+e.textContent,focusKey=box.contains(focus)?key(focus):null,open=[...box.querySelectorAll('details[open]')].map(e=>e.dataset.more);
     const next=document.createElement('div');next.innerHTML=markup.join('');
     const ids=new Set(list.map(c=>c.id));for(const old of [...box.children])if(!ids.has(old.dataset.run))old.remove();
@@ -983,6 +994,7 @@
     if(figuring(g))return classified(state.pick)==='private'||creationPrivacy()==='private'?'A 3D figure is always saved as a regular one. Choose a regular picture and turn Private off.':'';
     const runtime=runtimeBlocker();if(runtime)return runtime;
     if(g.intent==='repair'){const plan=state.pick&&state.polish[state.pick.id+':'+state.fix];return plan&&!plan.ok?inMake(plan.reason):'';}
+    if(parting(g,p)&&(classified(state.pick)==='private'||creationPrivacy()==='private'))return'Changing one part works on regular pictures with Private off. Choose The whole picture, or a regular picture.';
     if(!ready())return'Recipes are still loading.';if(!p)return'No recipe on this PC can do this yet.';if(p.runtime_block)return p.runtime_block;
     const m=missingFor(p);return m.length?'Needs '+m.length+' model file'+(m.length>1?'s':'')+' first: open Models & setup.':'';
   }
@@ -1009,6 +1021,7 @@
     if(g.intent==='restyle'&&p?.reference_slots?.length&&!lookPictures().some(l=>l.id===state.styleLook))return['makeStyleLooks','Choose the look to redraw it in, or describe the look in words.'];
     if(g.intent==='animate'&&!value('motion'))return['makeF-motion','Say how it should move first.'];
     if(g.intent==='restyle'&&!p?.reference_slots?.length&&!value('look'))return['makeF-look','Describe the new look first.'];
+    if(parting(g,p)&&!state.box)return['makePartPick','Mark the part to change first: drag a box over it.'];
     for(const f of fillFields(g,p))if(!f.optional&&!value(f.key))return['makeF-'+f.key,f.label+': fill this in first.'];
     if(g.intent==='edit'&&!fillFields(g,p).length&&!value('change'))return['makeF-change','Say what should change first.'];
     return null;
@@ -1116,7 +1129,9 @@
     const field=(key,label,hint,rows=2,max=600)=>'<label class="make-field" for="makeF-'+key+'">'+escape(label)+'</label><textarea id="makeF-'+key+'" data-make-field="'+key+'" rows="'+rows+'" maxlength="'+max+'" placeholder="'+escape(hint)+'">'+escape(f[key]??'')+'</textarea>';
     const fill=x=>field(x.key,x.label,x.hint);
     let main='',side='';
-    if(g.intent==='edit')main=(fields.length?fields.map(fill).join(''):field('change','What should change?','replace her hat with a red Santa hat'))+'<small class="muted">Everything else stays as it is: the character, pose, clothes, background and style.</small>';
+    if(g.intent==='edit'){const part=parting(g,p),where=(value,label)=>'<label class="make-check"><input type="radio" name="makePart" id="makePart-'+value+'" data-make-part="'+value+'"'+((value==='part')===part?' checked':'')+'> '+label+'</label>';
+      main=(p?.id==='flux-edit'?'<fieldset class="make-options"><legend>What may change?</legend>'+where('whole','The whole picture')+where('part','Only the part I mark')+'</fieldset>':'')+(part?partMarkup(a):'')
+        +(fields.length?fields.map(fill).join(''):field('change','What should change?','replace her hat with a red Santa hat'))+(part?'<small class="muted">Good for small things: a scar, an earring, an eye. Name the place and the shape, for example: one thin straight red scar from the eyebrow down to the cheek.</small>':'<small class="muted">Everything else stays as it is: the character, pose, clothes, background and style.</small>');}
     else if(g.intent==='repair'){planFixes(a.id);preselectFix(a.id);main='<fieldset class="make-options"><legend>Choose one</legend>'+polishKinds(a.id).map(kind=>{const label=polishName(a.id,kind);const plan=state.polish[a.id+':'+kind],off=!!plan&&!plan.ok;
       return '<label class="make-check"><input type="radio" name="makeFix" id="makeFix-'+kind+'" data-make-fix="'+kind+'"'+(state.fix===kind?' checked':'')+(off?' disabled aria-describedby="makeFixWhy-'+kind+'"':'')+'> '+label+(plan?.seconds?' <small>~'+duration(plan.seconds)+'</small>':'')+'</label>'+(off?'<small class="make-warn make-option-why" id="makeFixWhy-'+kind+'">'+escape(inMake(plan.reason))+'</small>':'')+(kind==='face'&&merged(a.id)?'<small class="muted make-option-why">'+FIX_HINT+'</small>':'')+(kind==='refine'&&plan?.ok?'<small class="muted make-option-why">'+REFINE_HINT+'</small>':'')+(kind==='upscale'&&plan?.ok?'<small class="muted make-option-why">'+UP_HINT+'</small>':'');}).join('')+'</fieldset>';}
     else if(g.intent==='restyle'){
@@ -1145,6 +1160,7 @@
     box.innerHTML='<div class="make-step"><span>2</span><h2 tabindex="-1">'+escape(HEAD[g.intent])+'</h2></div><div class="make-composer"><div class="make-compose-main">'+main+'</div><div class="make-compose-side">'+side
       +'<button type="button" class="make-link" data-ux-handoff="'+escape(a.id)+'" data-ux-handoff-intent="'+g.intent+'">Open in the full editor instead</button>'
       +(p?'<details class="make-about"><summary>What this uses</summary><p>'+escape(p.name)+'</p></details>':'')+'</div>'+goBar(why?goalWhy(p,why):'')+'</div>';
+    const partImage=q('#makePartPick img');if(partImage){if(partImage.complete)drawPart();else partImage.addEventListener('load',()=>drawPart(),{once:true});}
     if(q('#makePosePictures'))void fillPictures(g,'makePosePictures','data-make-pose-pick');
     if(focus)q('#'+CSS.escape(focus))?.focus();
     syncOperation();settleMissing();goalEstimate(g,p);
@@ -1163,7 +1179,7 @@
     if(state.pick?.id!==id){state.form={};try{const saved=JSON.parse(makeStorage.getItem(fillsKey(id))||'{}');for(const k of ['who','clothes'])if(typeof saved['@'+k]==='string')state.form[k]=saved['@'+k];}catch{}}
     // A new character that is the chosen pose picture leaves the pose empty, so one picture is never both.
     if(state.pose?.asset?.id===id)state.pose=null;
-    if(state.pick?.id!==id)state.meshMode=null;
+    if(state.pick?.id!==id){state.meshMode=null;state.part=false;state.box=null;}
     state.pick=a;state.repicking=false;draftProblem='';
   }
   function rememberFills(id,form,privacy=creationPrivacy()){try{const storage=storedIn(privacy),key=privateKey(fillsKey(id),privacy),saved=JSON.parse(storage.getItem(key)||'{}');for(const k of ['who','clothes','pose'])if(String(form[k]||'').trim())saved['@'+k]=form[k].trim();storage.setItem(key,JSON.stringify(saved));}catch{}}
@@ -1173,6 +1189,7 @@
   // A picture goal's run keeps what it was made from (wave 6 ask): the picture, the answers, the pose and its route (Copy Pose or
   // Replace), the look picture or the fix. Edit and re-run puts them back on screen; it never submits. Read back from this browser's
   // storage, so every field is checked before use.
+  const boxOf=value=>Array.isArray(value)&&value.length===4&&value.every(v=>Number.isInteger(v)&&v>=0)&&value[2]-value[0]>=32&&value[3]-value[1]>=32?[...value]:null;
   const redoOf=(a,form,sel)=>({pick:a.id,form:Object.fromEntries(Object.entries(form).filter(([,v])=>typeof v==='string')),styleLook:sel.styleLook,styleWords:!!sel.styleWords,poseMode:sel.poseMode,poseRoute:sel.poseRoute,
     pose:sel.poseMode==='sheet'?null:sel.pose?.asset?{asset:sel.pose.asset.id}:sel.pose?.figure?{figure:sel.pose.figure,mirror:!!sel.pose.mirror}:null,fix:sel.fix});
   async function redoRun(run){const r=run.redo,g=GOALS.find(x=>x.id===run.goal);if(!g?.intent||!r||typeof r.pick!=='string'||!usePrivacy({privacy:runPrivacy(run)}))return false;
@@ -1182,8 +1199,19 @@
     state.form=Object.fromEntries(Object.entries(r.form&&typeof r.form==='object'?r.form:{}).filter(([,v])=>typeof v==='string'&&v.length<=2000));
     state.poseMode=['picture','figure','sheet'].includes(r.poseMode)?r.poseMode:'picture';if(['copy','scene','depth'].includes(r.poseRoute))state.poseRoute=r.poseRoute;
     state.pose=posed?{asset:posed}:PE()?.PRESETS?.some(x=>x.id===r.pose?.figure)?{figure:r.pose.figure,mirror:!!r.pose.mirror}:null;state.posePicking=false;
-    if(['sheet','picture'].includes(r.meshMode))state.meshMode=r.meshMode;if(typeof r.styleLook==='string')state.styleLook=r.styleLook;state.styleWords=!!r.styleWords;if(POLISH[r.fix])state.fix=r.fix;
+    if(['sheet','picture'].includes(r.meshMode))state.meshMode=r.meshMode;state.box=boxOf(r.box);state.part=!!state.box;if(typeof r.styleLook==='string')state.styleLook=r.styleLook;state.styleWords=!!r.styleWords;if(POLISH[r.fix])state.fix=r.fix;
     remember();render();return true;}
+  // Only the part I mark (app/part_edit.py): the box travels as picture pixels; the Studio edits it as a close-up and puts it back. Nothing outside it changes.
+  const parting=(g,p)=>g.intent==='edit'&&!!state.part&&p?.id==='flux-edit';
+  const partMarkup=a=>'<div class="make-part"><div id="makePartPick" class="make-part-pick" tabindex="-1"><img src="'+escape(privateMedia('/api/assets/'+encodeURIComponent(a.id)+'/file',classified(a)))+'" alt="Your picture: drag a box over the part to change" draggable="false"><span class="make-part-box" hidden></span></div>'
+    +'<small class="muted" id="makePartHint">'+(state.box?'Marked. Drag again to mark another part.':'Drag a box over the part, a little larger than it. For a mark on the face, box the whole face.')+'</small>'
+    +'<details class="make-more"'+(state.boxTyped?' open':'')+'><summary>Type the box instead</summary><label for="makeBox">Left, top, right, bottom in picture pixels</label><input id="makeBox" data-make-box inputmode="numeric" placeholder="120,80,420,380" value="'+(state.box?state.box.join(','):'')+'"></details></div>';
+  function drawPart(box=state.box){const pick=q('#makePartPick'),img=pick?.querySelector('img'),mark=pick?.querySelector('.make-part-box');if(!mark)return;mark.hidden=!box||!img.naturalWidth;if(mark.hidden)return;
+    const w=img.naturalWidth,h=img.naturalHeight;Object.assign(mark.style,{left:100*box[0]/w+'%',top:100*box[1]/h+'%',width:100*(box[2]-box[0])/w+'%',height:100*(box[3]-box[1])/h+'%'});}
+  function setPart(box){state.box=box;drawPart();const hint=q('#makePartHint'),typed=q('#makeBox');if(hint)hint.textContent=box?'Marked. Drag again to mark another part.'+(Math.max(box[2]-box[0],box[3]-box[1])>819?' It is large, so it may come back a little softer.':''):'That box is too small. Drag a larger one.';if(typed)typed.value=box?box.join(','):'';settleMissing();}
+  let partDrag=null;
+  const partAt=(img,e)=>{const r=img.getBoundingClientRect(),at=(v,low,size,full)=>Math.round(Math.max(0,Math.min(1,(v-low)/size))*full);return[at(e.clientX,r.left,r.width,img.naturalWidth),at(e.clientY,r.top,r.height,img.naturalHeight)];};
+  const partBox=e=>{const [x,y]=partAt(partDrag.img,e),[a,b]=partDrag.from;return[Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)];};
   // The Studio builds the figure while the request waits; the same sheet pressed twice answers with the figure already made.
   async function figureGenerate(g,a){
     const captured=requestPrivacy(),epoch=privacyEpoch;state.busy=true;say('Building the figure…');const button=q('#makeGenerate');if(button)button.disabled=true;
@@ -1198,12 +1226,17 @@
     const p=goalRoute(g),why=goalBlocker(g,p);if(why){say(why);return;}
     if(figuring(g))return figureGenerate(g,a);
     // Every answer is read before the first await: typing on while the copy runs does not change this request.
-    const form={...state.form},avoid=String(chosenCharacter()?.body.avoid||'').trim(),missing=goalMissing(g,p,form),sel={styleLook:state.styleLook,style:state.looks?.find(l=>l.id===state.styleLook),styleWords:state.styleWords,poseMode:state.poseMode,poseRoute:state.poseRoute,pose:state.pose&&{...state.pose},fix:state.fix};
+    const form={...state.form},avoid=String(chosenCharacter()?.body.avoid||'').trim(),missing=goalMissing(g,p,form),sel={styleLook:state.styleLook,style:state.looks?.find(l=>l.id===state.styleLook),styleWords:state.styleWords,poseMode:state.poseMode,poseRoute:state.poseRoute,pose:state.pose&&{...state.pose},fix:state.fix,box:parting(g,p)?[...state.box||[]]:null};
     if(missing){const el=q('#'+missing[0]);if(el)markMissing(el);sayMissing(missing[1]);return;}
     state.busy=true;say('Preparing…');
     try{
       let job;
       if(g.intent==='repair')job=await window.StudioWorkbench.polish(a.id,sel.fix,polishName(a.id,sel.fix),{...captured,scope:classified(a)});
+      else if(sel.box){
+        const made=await json('/api/part/prepare',{asset_id:a.id,box:sel.box},{...captured,scope:classified(a)});if(made?.plan?.source_asset_id!==a.id||made.generation_submitted!==false)throw Error('The marked part could not be prepared. Nothing was sent.');
+        if(epoch===privacyEpoch)say('Sending to ComfyUI…');
+        job=await json('/api/jobs',{preset_id:p.id,part_edit:made.plan,controls:{reference:made.file,width:made.width,height:made.height,positive:goalWords(g,p,String(p.continuation_prompt||'').replace('{source}',''),form),seed:crypto.getRandomValues(new Uint32Array(1))[0]%2147483647},batch_count:1,parent_assets:[a.id],references:[],label:'Make · '+g.name},captured);
+      }
       else{
         const sourcePrivacy={...captured,scope:classified(a)},source=await json('/api/assets/'+encodeURIComponent(a.id)+'/context',undefined,sourcePrivacy);if(source?.version!==1||source.asset_id!==a.id)throw Error('This picture’s record could not be verified. Refresh and try again.');
         const board=await goalBoard(g,p,sel,captured),result=await json('/api/assets/reference',{id:a.id},sourcePrivacy);
@@ -1219,7 +1252,7 @@
       }
       job.privacy=job.privacy||captured.privacy;
       const sheet=g.intent==='combine'&&sel.poseMode==='sheet';
-      state.runs.unshift({job,look:g.intent==='repair'?polishName(a.id,sel.fix):sheet?'Character sheet':g.name,lookId:null,goal:g.id,scene:null,title:sheet?'Character sheet':String(form[{edit:'change',animate:'motion',combine:'who'}[g.intent]]||'').trim()||pictureLabel(a),...(g.intent==='combine'&&!sheet?{fills:{who:String(form.who||'').trim(),clothes:String(form.clothes||'').trim()}}:{}),redo:{...redoOf(a,form,sel),...(g.intent==='mesh'?{meshMode:'picture'}:{})}});remember();
+      state.runs.unshift({job,look:g.intent==='repair'?polishName(a.id,sel.fix):sheet?'Character sheet':g.name,lookId:null,goal:g.id,scene:null,title:sheet?'Character sheet':String(form[{edit:'change',animate:'motion',combine:'who'}[g.intent]]||'').trim()||pictureLabel(a),...(g.intent==='combine'&&!sheet?{fills:{who:String(form.who||'').trim(),clothes:String(form.clothes||'').trim()}}:{}),redo:{...redoOf(a,form,sel),...(g.intent==='mesh'?{meshMode:'picture'}:{}),...(sel.box?{box:sel.box}:{})}});remember();
       if(epoch===privacyEpoch)say('Started. The result appears in Your pictures as it finishes; you can leave this page.');renderRuns();poll(job.id);if(epoch===privacyEpoch)window.StudioPrivacy?.submitted?.(captured);
       if(typeof refresh==='function')void refresh();
     }catch(error){if(epoch===privacyEpoch)say(error.message);}
@@ -1323,6 +1356,10 @@
   }
   // The gallery folds away under the pointer: bring "Describe your picture" out from under the fixed bar (audit N8, make.css scroll-margin).
   function focusScene(){q('#makeComposer .make-step')?.scrollIntoView({block:'nearest'});q('#makeScene')?.focus({preventScroll:true});}
+  view.addEventListener('pointerdown',e=>{const pick=e.target.closest('#makePartPick'),img=pick?.querySelector('img');if(!img?.naturalWidth||e.button||state.busy)return;e.preventDefault();partDrag={img,from:partAt(img,e)};pick.setPointerCapture?.(e.pointerId);});
+  view.addEventListener('pointermove',e=>{if(partDrag)drawPart(partBox(e));});
+  view.addEventListener('pointerup',e=>{if(!partDrag)return;const box=partBox(e),live=partDrag.img.isConnected;partDrag=null;if(live)setPart(box[2]-box[0]>=32&&box[3]-box[1]>=32?box:null);});
+  view.addEventListener('pointercancel',()=>{partDrag=null;drawPart();});
   view.addEventListener('input',e=>{const t=e.target;if(t.id==='makeLoraSearch'){const box=q('#makeLoraChoices'),look=current();if(box&&look)box.innerHTML=loraCards(look,t.value);return;}if(t.closest('#makeTune')){tuneInput(t);return;}if(t.closest('#makeSweep')){sweepInput(t);return;}
     if(t.dataset.makeField){state.form[t.dataset.makeField]=t.value;t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');settleMissing();if(t.tagName==='SELECT')void goalEstimate(goal(),goalRoute(goal()));return;}
     if(t.dataset.makeChar){state.charForm[t.dataset.makeChar]=t.value;t.removeAttribute('aria-invalid');t.removeAttribute('aria-describedby');settleMissing();return;}
@@ -1355,6 +1392,8 @@
     if(t.dataset.makeStyle){state.styleLook=t.dataset.makeStyle;for(const r of view.querySelectorAll('[data-make-style]')){r.removeAttribute('aria-invalid');r.removeAttribute('aria-describedby');}settleMissing();return;}
     if(t.dataset.makePoseRoute){state.poseRoute=t.dataset.makePoseRoute;redraw('#makePoseRoute-'+state.poseRoute);return;}
     if(t.dataset.makePoseMode){if(!['picture','figure','sheet'].includes(t.dataset.makePoseMode))return;state.poseMode=t.dataset.makePoseMode;state.posePicking=false;redraw('#makePoseMode-'+state.poseMode);return;}
+    if(['whole','part'].includes(t.dataset.makePart)){state.part=t.dataset.makePart==='part';redraw('#makePart-'+t.dataset.makePart);return;}
+    if('makeBox' in t.dataset){const box=boxOf(t.value.split(/[\s,]+/).filter(Boolean).map(Number));state.boxTyped=true;setPart(box);if(!box)say('Type four whole numbers, such as 120,80,420,380. Each side needs at least 32 pixels.');return;}
     if(['sheet','picture'].includes(t.dataset.makeMeshMode)){state.meshMode=t.dataset.makeMeshMode;redraw('#makeMeshMode-'+state.meshMode);return;}
     // A new figure is a new pose: its words replace the pose answer (Create clears it the same way, #492); edit them freely.
     if(t.dataset.makeFigure){const fig=PE().PRESETS.find(x=>x.id===t.dataset.makeFigure);state.pose={figure:fig.id,mirror:!!state.pose?.mirror};state.form.pose=fig.label.toLowerCase();redraw('#makeFigure-'+fig.id);return;}
@@ -1414,6 +1453,7 @@
       if(final&&state.tune[run.lookId]){state.tune[run.lookId].steps=null;delete state.tune[run.lookId].turbo;}writeScene(run.scene,run.goal);remember();render();
       if(final){say('The final is set up: the same words and seed at full detail. Press Generate to make it.');q('#makeGenerate')?.focus();return;}
       const scene=q('#makeScene');if(scene&&!state.picking){scene.focus();scene.select();}else q('.make-look.active [data-make-look]')?.focus();return;}
+    const retry=e.target.closest('[data-make-putback]');if(retry){const id=retry.dataset.makePutback,run=state.runs.find(r=>r.job.id===id);if(run)void once('putback:'+id,async()=>{retry.disabled=true;try{run.job={...run.job,...await putBack(id,run)};}catch(error){say(error.message);}renderRuns();if(joining(run.job))poll(id);});return;}
     const redo=e.target.closest('[data-make-redo]');if(redo){const run=state.runs.find(r=>r.job.id===redo.dataset.makeRedo);
       if(run)void redoRun(run).then(ok=>{if(ok){say('That run’s picture and answers are back. Change what you like, then press Generate.');(q('#makeComposer textarea,#makeComposer input:not([type=search])')||q('#makeGenerate'))?.focus();}});return;}
     const recovering=e.target.closest('[data-make-resume],[data-make-stop]');if(recovering&&!recovering.disabled){void once('recover:'+(recovering.dataset.makeResume||recovering.dataset.makeStop),()=>recover(recovering));return;}
