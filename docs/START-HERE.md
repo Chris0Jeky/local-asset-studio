@@ -23,7 +23,7 @@ Double-click the **Asset Studio** desktop shortcut, or run `Start Studio.cmd` in
 
    The first card for **Anime character** is **Flat pastel close-up**. After you press a card, the gallery folds to one line, "Look: …", with **Change look** beside it.
 3. **Describe your picture.** Answer "Who or what, doing what, where?" in plain words. Press **Use the example** for a starting sentence you can edit. Do not add model tags such as `masterpiece`: the look adds its own style and quality words.
-4. **Press Generate.** This is the only press that sends anything. Nothing runs when the page loads. The line under the button says how long it should take, from earlier runs on this PC. **How many** defaults to "4 to choose from", or to 1 picture on a slow look. Ctrl+Enter in the words box does the same as Generate.
+4. **Press Generate.** This is the only press that sends anything. Nothing runs when the page loads. The line under the button says how long it should take, from earlier runs on this PC, and how much longer when the model has to load first. **How many** defaults to "4 to choose from", or to 1 picture on a slow look. Ctrl+Enter in the words box does the same as Generate.
 5. **Wait, then choose.** Your pictures appear under **Your pictures** as they finish. You can leave the page: Make remembers your last six runs. Press **Keep** on a picture you want and **Not this** on one you do not. Pressing the same button again clears the mark. Neither deletes anything. Kept pictures are in the library under **Keepers**.
 
 If **Generate** is greyed out, read the line under it. It says why, and the same text is the button's tooltip. If a model file is missing, that line links to **Models & setup**.

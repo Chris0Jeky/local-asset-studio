@@ -2,6 +2,7 @@ import copy
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import time
 import unittest
 from unittest.mock import patch
 
@@ -53,6 +54,25 @@ class EstimateCacheTests(unittest.TestCase):
                 self.assertEqual(uncached, expected)
                 self.assertEqual(json.dumps(studio.estimate(request)), json.dumps(uncached))
         self.assertEqual(studio.jobs, before)
+
+    def history(self, studio, *runs):
+        """(preset, seconds, idle seconds before it) per run, the last one ending now."""
+        at = time.time() - sum(seconds + idle for _, seconds, idle in runs); studio.jobs = {}
+        for i, (preset, seconds, idle) in enumerate(runs):
+            job = self.job(str(i), seconds); job['preset_id'] = preset; job['started_at'] = at + idle; at += idle + seconds; job['finished_at'] = at
+            if preset != 'demo': job['graph']['1']['inputs']['ckpt_name'] = preset + '.safetensors'
+            studio.jobs[str(i)] = job
+
+    def test_a_run_that_must_load_its_model_first_says_how_long_that_took_before(self):
+        studio = self.studio(); catalog = json.loads(studio.catalog_path.read_text(encoding='utf-8')); catalog['presets'].append(dict(catalog['presets'][0], id='other')); self.write_json(studio.catalog_path, catalog)
+        warm = [('demo', 15, 2)] * 4; ask = lambda: self.fresh_answer(studio, {'preset_id': 'demo'}); other = ('other', 30, 2)
+        self.history(studio, ('demo', 80, 0), *warm, other, ('demo', 90, 2), *warm, other); answer = ask()
+        self.assertGreaterEqual(answer['loading_seconds'], 80); self.assertLess(answer['estimate_seconds'], 40)
+        self.history(studio, ('demo', 80, 0), *warm, other, ('demo', 90, 2), *warm); self.assertNotIn('loading_seconds', ask(), 'the model is still loaded')
+        for job in studio.jobs.values(): job['started_at'] -= 7200; job['finished_at'] -= 7200
+        self.assertGreaterEqual(ask()['loading_seconds'], 80, 'after two idle hours it is taken to be unloaded')
+        self.history(studio, ('demo', 80, 0), *warm, other); self.assertNotIn('loading_seconds', ask(), 'one slow run proves nothing')
+        self.history(studio, ('demo', 17, 0), *warm, other, ('demo', 18, 2), *warm, other); self.assertNotIn('loading_seconds', ask(), 'a short load is not worth a word')
 
     def test_identical_request_reuses_features_and_templates(self):
         studio = self.studio(); request = {'preset_id': 'demo', 'controls': {'steps': 32}}

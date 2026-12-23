@@ -81,7 +81,7 @@ function renderTimeEstimate(data, key) {
   }
   const confidence = {high:'high confidence',medium:'medium confidence',low:'low confidence',none:'no history yet'}[data.confidence] || 'provisional';
   value.textContent = durationLabel(data.estimate_seconds);
-  range.textContent = 'Typical range: ' + durationLabel(data.range_seconds?.[0]) + '–' + durationLabel(data.range_seconds?.[1]) + ' · ' + confidence;
+  range.textContent = 'Typical range: ' + durationLabel(data.range_seconds?.[0]) + '–' + durationLabel(data.range_seconds?.[1]) + ' · ' + confidence + (data.loading_seconds ? ' · about ' + durationLabel(data.loading_seconds) + ' this time, because the model has to load first' : '');
   basis.textContent = (data.basis || []).join(' · ') + '. Queue wait is not included; the estimate learns from completed local ComfyUI runs.';
   box.hidden = false; estimateResultKey = key;
 }

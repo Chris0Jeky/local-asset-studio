@@ -1180,6 +1180,21 @@ class Studio:
                 "steps": steps, "frames": frames, "references": references, "prompt_chars": prompt_chars, "complexity": complexity,
                 "node_count": len(nodes), "sampler": samplers[0] if samplers else "", "scheduler": schedulers[0] if schedulers else "", "batch": batch}
 
+    ESTIMATE_IDLE = 1800   # seconds after which ComfyUI is assumed to have been restarted, or its memory taken by another program
+
+    @staticmethod
+    def _estimate_loading(candidates, target, usual):
+        """How long the next run takes when its model has to load first, or None when it is loaded, or loading was never measured or is short.
+
+        A run loaded its model when the run before it used another one or ended long before."""
+        order = sorted((c for c in candidates if c[2]["started"] and c[2]["finished"]), key=lambda c: c[2]["started"])
+        loads = lambda before, model, at: before["model"] != model or at - before["finished"] > Studio.ESTIMATE_IDLE
+        if not order or not loads(order[-1][2], target["model"], time.time()): return None
+        first = [(value, weight) for before, (value, weight, sample) in zip([None] + order, order) if sample["workflow"] == target["workflow"] and (before is None or loads(before[2], sample["model"], sample["started"]))]
+        if len(first) < 2: return None
+        seconds = Studio._estimate_weighted_median(first)
+        return round(seconds, 1) if seconds >= usual * 1.5 and seconds - usual >= 10 else None
+
     def estimate(self, payload):
         """Estimate end-to-end time from completed local ComfyUI runs without mutating state."""
         if not isinstance(payload, dict): return {"available": False, "reason": "Estimate input must be an object."}
@@ -1218,7 +1233,7 @@ class Studio:
                 if not sample_preset: continue
                 sample = self._estimate_cached_features(features, ("job", identifier), sample_preset, job["graph"], job.get("controls"), job.get("batch_count", 1), sum(1 for r in (job.get("references") or []) if not isinstance(r, dict) or r.get("file")),
                                                         (job.get("status"), job.get("finished_at"), elapsed))
-                samples.append(dict(sample, seconds=elapsed))
+                samples.append(dict(sample, seconds=elapsed, started=self._estimate_float(job.get("started_at"), 0), finished=self._estimate_float(job.get("finished_at"), 0)))
 
         if samples:
             candidates = []
@@ -1248,7 +1263,7 @@ class Studio:
                 adjusted = sample["seconds"] / max(1, sample["batch"]) * target["batch"] * (0.3 + 0.7 * unit_scale)
                 adjusted *= 1 + max(0, target["lora_count"] - sample["lora_count"]) * 0.04
                 candidates.append((max(1.0, adjusted), max(0.001, weight), sample))
-            median = self._estimate_weighted_median([(value, weight) for value, weight, _ in candidates])
+            median = self._estimate_weighted_median([(value, weight) for value, weight, _ in candidates]); loading = self._estimate_loading(candidates, target, median)
             mad = self._estimate_weighted_median([(abs(value - median), weight) for value, weight, _ in candidates])
             exact = sum(1 for _, _, sample in candidates if sample["workflow"] == target["workflow"]); model_matches = sum(1 for _, _, sample in candidates if sample["model"] == target["model"])
             confidence = "high" if exact >= 5 else "medium" if exact >= 2 or model_matches >= 4 else "low"
@@ -1256,12 +1271,12 @@ class Studio:
             matched = exact or model_matches or min(3, len(candidates))
             basis = ([f"{exact} completed run{'s' if exact != 1 else ''} of this workflow"] if exact else [f"{model_matches} completed run{'s' if model_matches != 1 else ''} with this model"] if model_matches else [f"{len(samples)} completed local runs across the library"])
         else:
-            base = {"image": 45.0, "video": 240.0, "3d": 180.0, "audio": 30.0}.get(target["modality"], 60.0)
+            base = {"image": 45.0, "video": 240.0, "3d": 180.0, "audio": 30.0}.get(target["modality"], 60.0); loading = None
             median = base * max(0.5, target["pixels"] ** 0.8) * max(0.5, target["steps"] / 20) * (1 + target["lora_count"] * 0.08) * target["batch"]
             spread = max(10.0, median * 0.6); confidence = "none"; matched = 0; basis = ["No completed local run is comparable yet", "Generic modality fallback; expect a wide range"]
         basis.append(f"scaled for {target['width']:.0f}×{target['height']:.0f}, {target['steps']:.0f} steps, {target['lora_count']} active LoRA{'s' if target['lora_count'] != 1 else ''}, {target['batch']} output{'s' if target['batch'] != 1 else ''}")
         if target["frames"] > 1: basis.append(f"{target['frames']:.0f} frames at workflow complexity {target['node_count']} nodes")
-        return {"available": True, "estimate_seconds": round(max(1.0, median), 1), "range_seconds": [round(max(1.0, median - spread)), round(max(median + spread, median + 1))],
+        return {"available": True, **({"loading_seconds": loading} if loading else {}), "estimate_seconds": round(max(1.0, median), 1), "range_seconds": [round(max(1.0, median - spread)), round(max(median + spread, median + 1))],
                 "confidence": confidence, "sample_count": len(samples), "matched_samples": matched, "basis": basis,
                 "features": {"workflow": target["workflow_name"], "model": target["model_names"] or [target["model"]], "loras": target["lora_names"],
                              "resolution": [round(target["width"]), round(target["height"])], "steps": round(target["steps"]), "frames": round(target["frames"]),

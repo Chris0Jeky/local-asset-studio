@@ -323,6 +323,8 @@ test('a painting card shows elapsed time against the usual time on this PC, and 
   const {runClock}=clockHarness([]),job={status:'running',started_at:1000},e={estimate_seconds:180,confidence:'medium'};
   assert.equal(runClock(job,e,1080),'1:20 of about 3 min');
   assert.equal(runClock(job,e,1300),'5:00, longer than the usual 3 min');
+  const cold={...e,estimate_seconds:15,loading_seconds:75};   // the model has to load first: past the usual time, but not late yet
+  assert.equal(runClock(job,cold,1010),'0:10 of about 15 s');assert.equal(runClock(job,cold,1060),'1:00, about 75 s when the model loads first');assert.equal(runClock(job,cold,1200),'3:20, longer than the usual 15 s');
   assert.equal(runClock(job,{estimate_seconds:180,confidence:'none'},1080),'1:20','a generic guess is not shown as the usual time');
   assert.equal(runClock(job,null,1065),'1:05');
   assert.equal(runClock({...job,status:'completed'},e,1080),'');
