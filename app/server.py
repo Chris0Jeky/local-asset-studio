@@ -1500,6 +1500,7 @@ class Studio:
     def check_recipe(self, recipe):
         if not isinstance(recipe, dict) or not isinstance(recipe.get("workflow"), dict):
             raise StudioError("This older recipe has no embedded workflow. Load its settings as a saved setup, or open its original workflow in ComfyUI.")
+        if recipe.get("part_edit") is not None: raise StudioError("This recipe changes one marked part, and only Make puts the part back. Use Make, Change a picture, Only the part I mark. Nothing was loaded or queued.")
         _, graph, path, _, _ = self.prepare(recipe)
         if graph != recipe["workflow"]:
             drift=recipe_drift.summary(recipe["workflow"],graph)

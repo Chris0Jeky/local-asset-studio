@@ -84,7 +84,7 @@ def _picture(studio, asset_id):
     context, source = tiles._source(studio, asset_id)
     with Image.open(studio.assets.file(asset_id)) as decoded:
         if decoded.has_transparency_data and decoded.convert("RGBA").getextrema()[3][0] < 255: raise ValueError("This picture has see-through areas, which this would fill in. Use a copy with a solid background.")
-        return context, source, decoded.info.get("icc_profile") if decoded.mode in ("RGB", "P") else None
+        return context, source, decoded.info.get("icc_profile") if decoded.mode in ("RGB", "RGBA", "P") else None
 
 
 def prepare(studio, payload):

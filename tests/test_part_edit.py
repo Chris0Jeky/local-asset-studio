@@ -111,13 +111,17 @@ class RunTests(unittest.TestCase):
         for body, message in (({"job_id": waiting}, "not completed"), ({"job_id": "nope"}, "did not change"), ({"job_id": []}, "did not change"), ({}, "takes job_id"), ({"job_id": job["id"], "x": 1}, "takes job_id")):
             with self.subTest(body=body), self.assertRaisesRegex(ValueError, message): ask(**body)
 
+    def test_its_recipe_is_not_loaded_where_the_part_would_never_be_put_back(self):
+        recipe = self.studio.export_recipe(self.completed()); self.assertIn("part_edit", recipe)
+        with self.assertRaisesRegex(ValueError, "only Make puts the part back"): self.studio.check_recipe(recipe)
+
     def test_see_through_pictures_are_refused_and_a_colour_profile_is_kept(self):
         for mode in ("RGBA", "LA"):
             clear = picture().convert(mode); clear.putpixel((3, 3), (0,) * len(mode)); asset = self.studio.import_image(mode + ".png", "image/png", png(clear))["asset"]
             with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "see-through"): part_edit.prepare(self.studio, {"asset_id": asset["id"], "box": BOX})
         solid = picture().convert("RGBA"); solid.putpixel((3, 3), (1, 2, 3, 255)); asset = self.studio.import_image("solid.png", "image/png", png(solid))["asset"]
         self.assertEqual(part_edit.prepare(self.studio, {"asset_id": asset["id"], "box": BOX})["plan"]["size"], [400, 600])
-        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes(); stream = io.BytesIO(); wide = picture(); wide.putpixel((3, 3), (9, 9, 9)); wide.save(stream, "PNG", icc_profile=profile)
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes(); stream = io.BytesIO(); wide = picture().convert("RGBA"); wide.putpixel((3, 3), (9, 9, 9, 255)); wide.save(stream, "PNG", icc_profile=profile)
         self.source = self.studio.import_image("wide.png", "image/png", stream.getvalue())["asset"]; self.plan = part_edit.prepare(self.studio, {"asset_id": self.source["id"], "box": BOX})
         job = self.completed(); part_edit.finish_after_run(self.studio, job); path, _ = self.studio.assets.file_entry(self.studio.jobs[job["part_finish"]["job_id"]]["outputs"][0]["asset_id"])
         with Image.open(path) as result: self.assertEqual(result.info.get("icc_profile"), profile)
