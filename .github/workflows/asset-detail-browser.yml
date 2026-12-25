@@ -51,18 +51,25 @@ jobs:
       - run: python -m pip install playwright==1.57.0 -r research/game-assets/requirements-media.txt -r tests/requirements-runtime.txt
       - name: Check bounded browser dependency setup
         run: python -m unittest discover -s tests -p test_ci_browser_dependencies.py -v
+      # These commands never receive the injected delay; one Ubuntu run is enough.
+      - name: Asset detail, recovery and grid contracts
+        if: matrix.response-delay-ms == 0
+        run: |
+          python -m unittest discover -s tests -p 'test_asset_detail*.py' -v
+          node tests/asset_recovery_contracts.cjs
+          node tests/asset_grid_contracts.cjs
       - name: Install Chromium with bounded signed Ubuntu dependencies
         timeout-minutes: 4
         run: bash scripts/ci-install-chromium.sh
-      - run: python -m unittest discover -s tests -p 'test_asset_detail*.py' -v
-      - run: node tests/asset_recovery_contracts.cjs
       - name: Native browser HTTP against synthetic Studio APIs
         run: python tests/asset_detail_browser.py --out .runtime/asset-detail-proof --response-delay-ms ${{ matrix.response-delay-ms }}
       - name: Native browser reload recovery against ephemeral synthetic Studio APIs
         if: matrix.response-delay-ms == 0
         run: python tests/asset_reload_browser.py --out .runtime/asset-reload-proof
-      - name: Baseline exception and expectation exit probes
-        if: matrix.response-delay-ms == 0
+      # The probe sets its own delay to 0. Its driver-probes/ evidence is in
+      # the 400ms artifact; only the two matrix browser journeys inject a delay.
+      - name: Baseline exception and expectation exit probes (no delay)
+        if: matrix.response-delay-ms == 400
         run: python tests/asset_detail_driver_probe.py --out .runtime/asset-detail-proof/driver-probes
       - name: Two clients and lost responses against real metadata storage
         if: matrix.response-delay-ms == 0
@@ -78,9 +85,7 @@ jobs:
           python tests/asset_library_browser.py --out .runtime/asset-library-proof
           python tests/asset_source_filter_browser.py --out .runtime/asset-source-proof
       - name: Stable grid focus and preview lifecycle
-        run: |
-          node tests/asset_grid_contracts.cjs
-          python tests/asset_grid_browser.py --out .runtime/asset-grid-proof --response-delay-ms ${{ matrix.response-delay-ms }}
+        run: python tests/asset_grid_browser.py --out .runtime/asset-grid-proof --response-delay-ms ${{ matrix.response-delay-ms }}
       - name: Bounded Library pages and off-page consumers
         if: matrix.response-delay-ms == 0
         run: |
