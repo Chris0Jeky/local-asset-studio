@@ -1,5 +1,5 @@
 """HTTP fixture teardown owns handlers, including timed-out SQLite writers."""
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as StandardServer
 import contextlib
 import socket
 import sqlite3
@@ -7,8 +7,23 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from http_test_server import ThreadingHTTPServer
+
+
+class HTTPFixturePollingTests(unittest.TestCase):
+    def test_default_stop_poll_is_bounded_but_explicit_intervals_still_win(self):
+        # Verify the interval sent to the real listener loop without measuring
+        # wall time: loaded CI runners must not turn this into a timing flake.
+        with ThreadingHTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler) as server:
+            with patch.object(StandardServer, 'serve_forever', autospec=True) as listen:
+                server.serve_forever()
+                interval = listen.call_args.kwargs['poll_interval']
+                self.assertGreater(interval, 0)  # no busy loop
+                self.assertLessEqual(interval, 0.05)
+                server.serve_forever(poll_interval=0.75)
+                listen.assert_called_with(server, poll_interval=0.75)
 
 
 class HTTPTestServerTests(unittest.TestCase):
