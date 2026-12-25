@@ -260,25 +260,36 @@ def main(argv=None) -> int:
     suite = unittest.defaultTestLoader.discover(str(start_dir), pattern=args.pattern)
     if args.shard != (1, 1):
         suite = select_shard(suite, *args.shard, load_shard_seconds())
+    selected = suite.countTestCases()
+    if args.shard != (1, 1):
         print(
             f"LIFETIME SHARD {args.shard[0]}/{args.shard[1]}: "
-            f"{len(list(suite))} modules, {suite.countTestCases()} tests",
+            f"{len(list(suite))} modules, {selected} tests",
             file=sys.stderr,
             flush=True,
         )
-    diagnostics = LifetimeDiagnostics(args.traceback_after)
-    diagnostics.arm()
-    try:
-        result = unittest.TextTestRunner(
-            stream=sys.stderr,
-            verbosity=1,
-            resultclass=TrackingTextResult,
-        ).run(suite)
-    finally:
-        diagnostics.cancel()
+    if selected:
+        diagnostics = LifetimeDiagnostics(args.traceback_after)
+        diagnostics.arm()
+        try:
+            result = unittest.TextTestRunner(
+                stream=sys.stderr,
+                verbosity=1,
+                resultclass=TrackingTextResult,
+            ).run(suite)
+            success = result.wasSuccessful()
+        finally:
+            diagnostics.cancel()
+    else:
+        # unittest treats an empty suite as a pass. A CI qualification cannot.
+        # Keep the normal shutdown path: discovery can start threads or children.
+        print(f"LIFETIME DISCOVERY: no tests selected from {start_dir} "
+              f"(pattern {args.pattern!r}, shard {args.shard[0]}/{args.shard[1]})",
+              file=sys.stderr, flush=True)
+        success = False
 
     set_current_test("<suite complete>")
-    disposition = "success" if result.wasSuccessful() else "failure"
+    disposition = "success" if success else "failure"
     print(
         f"LIFETIME SUITE COMPLETE: {disposition}",
         file=sys.stderr,
@@ -299,14 +310,14 @@ def main(argv=None) -> int:
             file=sys.stderr,
             flush=True,
         )
-        return 0 if result.wasSuccessful() else 1
+        return 0 if success else 1
     emit_retained_processes(processes)
     shutdown_diagnostics = LifetimeDiagnostics(
         args.shutdown_traceback_after,
         prefix="LIFETIME SHUTDOWN",
     )
     shutdown_diagnostics.arm()
-    return 0 if result.wasSuccessful() else 1
+    return 0 if success else 1
 
 
 if __name__ == "__main__":
