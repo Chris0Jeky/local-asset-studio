@@ -94,6 +94,29 @@ class CoroutineLifetimeTests(unittest.TestCase):
                 process.kill()
             self.assertEqual(alive, [], "the outer timeout left the lifetime worker running")
 
+    def test_zero_exit_during_discovery_is_not_a_completed_suite(self):
+        result = self.run_fixture("""
+            import os
+            os._exit(0)
+        """)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("no completion receipt", result.stderr)
+
+    def test_zero_exit_mid_suite_is_not_a_pass_even_with_nested_success_text(self):
+        result = self.run_fixture("""
+            import os, sys, unittest
+            class Fixture(unittest.TestCase):
+                def test_a_early_exit(self):
+                    print("LIFETIME SUITE COMPLETE: success", file=sys.stderr, flush=True)
+                    os._exit(0)
+                def test_z_not_run(self):
+                    self.fail("must not be reported as a green suite")
+        """)
+        self.assertIn("START test_coroutine_fixture.Fixture.test_a_early_exit", result.stdout)
+        self.assertNotIn("START test_coroutine_fixture.Fixture.test_z_not_run", result.stdout)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("no completion receipt", result.stderr)
+
     def test_unawaited_work_during_passing_test_fails_parent(self):
         result = self.run_fixture("""
             import unittest

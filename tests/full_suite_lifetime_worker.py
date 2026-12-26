@@ -235,6 +235,7 @@ def parse_args(argv=None):
     parser.add_argument("--traceback-after", type=float, required=True)
     parser.add_argument("--shutdown-traceback-after", type=float, required=True)
     parser.add_argument("--shard", type=parse_shard, default=(1, 1))
+    parser.add_argument("--completion-id", help=argparse.SUPPRESS)
     return parser.parse_args(argv)
 
 
@@ -310,13 +311,15 @@ def main(argv=None) -> int:
             file=sys.stderr,
             flush=True,
         )
-        return 0 if success else 1
-    emit_retained_processes(processes)
-    shutdown_diagnostics = LifetimeDiagnostics(
-        args.shutdown_traceback_after,
-        prefix="LIFETIME SHUTDOWN",
-    )
-    shutdown_diagnostics.arm()
+    else:
+        emit_retained_processes(processes)
+        shutdown_diagnostics = LifetimeDiagnostics(
+            args.shutdown_traceback_after,
+            prefix="LIFETIME SHUTDOWN",
+        )
+        shutdown_diagnostics.arm()
+    if success and args.completion_id:
+        print(f"LIFETIME WORKER COMPLETE: {args.completion_id}", file=sys.stderr, flush=True)
     return 0 if success else 1
 
 
