@@ -116,8 +116,16 @@ def executable_text(text, python):
     return '\n'.join(lines)
 
 
-def runner_text(path):
-    return executable_text(path.read_text(encoding='utf-8', errors='strict'), path.suffix == '.py')
+def runner_names(text, python):
+    """Collect contract basenames without tokenizing runners that cannot contain one."""
+    # The matcher is case-sensitive. Removing comments/docstrings and workflow path
+    # lines never synthesizes the letters "cjs". Use the letters, not a filename
+    # or invocation heuristic: every possible hit still takes the original parser.
+    if 'cjs' in text:
+        return names(executable_text(text, python))
+    if python:
+        ast.parse(text)  # An invalid tracked runner must still break this gate.
+    return set()
 
 
 def runner_snapshot():
@@ -131,13 +139,13 @@ def runner_snapshot():
         path = ROOT / rel
         if not path.is_file():
             raise AssertionError(f'tracked runner is absent from the checkout: {rel}')
-        found[rel] = runner_text(path)
+        found[rel] = runner_names(path.read_text(encoding='utf-8', errors='strict'), python)
     return found
 
 
 def runners(exclude_self=True, *, snapshot=None):
     parsed = runner_snapshot() if snapshot is None else snapshot
-    return {rel: text for rel, text in parsed.items() if rel != SELF or not exclude_self}
+    return {rel: hits for rel, hits in parsed.items() if rel != SELF or not exclude_self}
 
 
 def names(text):
@@ -175,7 +183,7 @@ class ContractDiscoveryTests(unittest.TestCase):
         self.assertEqual(clashes, {}, f'duplicate .cjs basenames make wiring ambiguous: {clashes}')
 
     def test_every_cjs_contract_is_named_by_a_python_module_or_ci_lane(self):
-        executed = set().union(*(names(text) for text in runners(snapshot=self.runner_snapshot).values()))
+        executed = set().union(*runners(snapshot=self.runner_snapshot).values())
         orphans = [rel for rel, path in contracts().items() if path.name not in executed]
         self.assertEqual(
             orphans, [],
@@ -198,6 +206,22 @@ class ContractDiscoveryTests(unittest.TestCase):
 
 class MatchingRules(unittest.TestCase):
     """Syntactic ways the gate could vouch for a contract nothing runs."""
+
+    def test_runner_names_agree_with_the_full_parser(self):
+        for source, python in [
+            ('run("tests/real.cjs")  # tests/ignored.cjs\n', True),
+            ('"""tests/docstring.cjs"""\nprint("runner")\n', True),
+            ('print("no contract or mixed-case .CJS")\n', True),
+            ('run: node tests/real.cjs # tests/ignored.cjs\n', False),
+            ('paths:\n  - "tests/trigger.cjs"\n', False),
+            ('run: echo no-contract\n', False),
+        ]:
+            with self.subTest(source=source):
+                self.assertEqual(runner_names(source, python), names(executable_text(source, python)))
+
+    def test_invalid_python_still_fails_without_a_contract_mention(self):
+        with self.assertRaises(SyntaxError):
+            runner_names('def broken(:\n', True)
 
     def test_a_basename_is_never_read_out_of_a_longer_one(self):
         self.assertEqual(names('subprocess.run([node, "tests/continuation_core.cjs"])'), {'continuation_core.cjs'})
