@@ -10,6 +10,7 @@ import threading
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PIL import Image
@@ -195,6 +196,18 @@ class EditInKritaTests(unittest.TestCase):
             with self.assertRaisesRegex(krita_edit.KritaEditError, 'saving'): self.back(session['id'])
         self.assertEqual(self.tree(), before)
         self.assertEqual(self.back(session['id'])['status'], 'imported')
+
+    def test_a_save_is_accepted_when_the_path_reports_another_ctime_than_the_open_file(self):
+        # Windows, Python 3.12+: os.fstat gives the last change as ctime, Path.stat the creation time.
+        session = self.start(); working = Path(session['working_path']); working.write_bytes(repaired())
+        original_stat = Path.stat; asked = []
+        def creation_time(path, *args, **kwargs):
+            info = original_stat(path, *args, **kwargs)
+            if path != working: return info
+            asked.append(path); fields = {name: getattr(info, name) for name in dir(info) if name.startswith('st_')}
+            return SimpleNamespace(**{**fields, 'st_ctime_ns': info.st_ctime_ns - 1_000_000_000})
+        with patch.object(Path, 'stat', creation_time): self.assertEqual(self.back(session['id'])['status'], 'imported')
+        self.assertTrue(asked)
 
     def test_a_bad_save_is_refused_and_not_remembered(self):
         session = self.start(); working = Path(session['working_path']); working.write_bytes(b'\x89PNG\r\n\x1a\ntruncated')
