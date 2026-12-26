@@ -1,0 +1,141 @@
+{
+  "holdout": {
+    "attempt": 1,
+    "cases": 5681,
+    "commit": "292282aa64ef23eabcd7d5973f8b51adf8ee4a8e",
+    "duplicate_occurrences": 19,
+    "finish": "2026-10-19T04:32:26Z",
+    "groups": 565,
+    "inventory_sha256": "aae844beb25b3555640491915d381d143e30df78a5dbb733453e17e5a3420c10",
+    "jobs": [
+      117886614803,
+      117886615026,
+      117886614953,
+      117886615037
+    ],
+    "observed_job_s": [
+      796.0,
+      559.0,
+      539.0,
+      561.0
+    ],
+    "observed_setup_s": [
+      42.0,
+      18.0,
+      19.0,
+      18.0
+    ],
+    "observed_suite_s": [
+      734.689,
+      522.18,
+      500.758,
+      526.297
+    ],
+    "run": 39198591809,
+    "shards": 4,
+    "skip": [
+      3,
+      15,
+      10,
+      49
+    ],
+    "start": "2026-10-19T04:15:51Z",
+    "weights_sha256": "d50759222f71102be67a706f84488cf41ff6a626269983ef80fcad7a2d3e18dd",
+    "worker_sha256": "dd6c30f880aa345681478b32ec7eb8fda6033abfd580eeba6ec04dd86b6baac5",
+    "workflow": 361296727
+  },
+  "metric": "counterfactual END seconds, not wall time",
+  "plans": {
+    "checked_in": {
+      "assignment_sha256": "317c0dcb1ca4675bfdef97fe8c1db1fc7355be655cac68370c1afba0d5a4ae13",
+      "max_test_s": 732.48,
+      "shard_sd_s": 96.623,
+      "shard_test_s": [
+        732.48,
+        506.983,
+        499.807,
+        523.999
+      ],
+      "total_test_s": 2263.269,
+      "unknown_cases": 33,
+      "unknown_id_prefixes": 5,
+      "unknown_test_s": 30.405
+    },
+    "plain_count": {
+      "assignment_sha256": "d7b8b5075945d0367ff3d48edb40b3816a9d8802e3606d206159c2d93204c25a",
+      "max_test_s": 623.309,
+      "shard_sd_s": 55.043,
+      "shard_test_s": [
+        623.309,
+        476.392,
+        569.397,
+        594.171
+      ],
+      "total_test_s": 2263.269,
+      "unknown_cases": 5681,
+      "unknown_id_prefixes": 565,
+      "unknown_test_s": 2263.269
+    },
+    "training_only": {
+      "assignment_sha256": "4a192f7cb7522e385b4a392e6499afa23b06236845e1aed72696b0e90702e82d",
+      "max_test_s": 603.77,
+      "shard_sd_s": 31.831,
+      "shard_test_s": [
+        603.77,
+        590.807,
+        536.238,
+        532.454
+      ],
+      "total_test_s": 2263.269,
+      "unknown_cases": 9,
+      "unknown_id_prefixes": 2,
+      "unknown_test_s": 2.051
+    }
+  },
+  "training": {
+    "attempt": 1,
+    "cases": 5658,
+    "commit": "db0c00be34bd6d4da75c76345f9d61e9f05df843",
+    "duplicate_occurrences": 19,
+    "finish": "2026-10-16T22:12:21Z",
+    "groups": 563,
+    "inventory_sha256": "30d19f1ef8e3232d6527942bc11af9c70e3f39e09a45e8dd468e05a44d679656",
+    "jobs": [
+      117216577726,
+      117216577617,
+      117216577681,
+      117216577420
+    ],
+    "observed_job_s": [
+      590.0,
+      526.0,
+      518.0,
+      516.0
+    ],
+    "observed_setup_s": [
+      19.0,
+      18.0,
+      18.0,
+      18.0
+    ],
+    "observed_suite_s": [
+      554.566,
+      489.95,
+      480.594,
+      480.423
+    ],
+    "run": 38973211926,
+    "shards": 4,
+    "skip": [
+      33,
+      22,
+      13,
+      9
+    ],
+    "start": "2026-10-16T22:01:42Z",
+    "weights_sha256": "d50759222f71102be67a706f84488cf41ff6a626269983ef80fcad7a2d3e18dd",
+    "worker_sha256": "dd6c30f880aa345681478b32ec7eb8fda6033abfd580eeba6ec04dd86b6baac5",
+    "workflow": 361296727
+  },
+  "weights_digest": "5a38ee9fd509623bba934fe781c20f95992801d3fceedbfb144225771c36f8da"
+}
