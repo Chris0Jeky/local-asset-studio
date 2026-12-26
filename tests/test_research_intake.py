@@ -25,9 +25,9 @@ class ResearchIntakeTests(unittest.TestCase):
             dest = Path(tmp) / 'archive'
             result = ri.import_report(path, dest)
             self.assertEqual((dest / 'source.json').read_bytes(), raw)
-            self.assertEqual((dest / 'report.original.md').read_text(),
+            self.assertEqual((dest / 'report.original.md').read_text(encoding='utf-8'),
                              source()['widget_state']['report_message']['content']['parts'][0])
-            self.assertIn('https://example.org/source', (dest / 'report.md').read_text())
+            self.assertIn('https://example.org/source', (dest / 'report.md').read_text(encoding='utf-8'))
             self.assertEqual(result['visibility'], 'private_local')
             self.assertFalse(result['claims_independently_verified'])
             self.assertEqual(ri.verify_archive(dest)['status'], 'intact')
@@ -79,7 +79,7 @@ class ResearchIntakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / 'in.json'; p.write_text(json.dumps(source()))
             dest = Path(tmp) / 'out'; ri.import_report(p, dest)
-            m = json.loads((dest / 'manifest.json').read_text())
+            m = json.loads((dest / 'manifest.json').read_text(encoding='utf-8'))
             m['files']['../in.json'] = m['files']['source.json']
             (dest / 'manifest.json').write_text(json.dumps(m))
             with self.assertRaises(ValueError): ri.verify_archive(dest)
@@ -93,7 +93,7 @@ class ResearchIntakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / 'in.json'; p.write_text(json.dumps(source()))
             dest = Path(tmp) / 'out'; ri.import_report(p, dest)
-            m = json.loads((dest / 'manifest.json').read_text())
+            m = json.loads((dest / 'manifest.json').read_text(encoding='utf-8'))
             m['claims_independently_verified'] = True
             (dest / 'manifest.json').write_text(json.dumps(m))
             with self.assertRaises(ValueError): ri.verify_archive(dest)
