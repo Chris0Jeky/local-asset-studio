@@ -88,7 +88,7 @@ class SentinelReceiptTests(unittest.TestCase):
 
     def test_source_is_rechecked_after_artifact_hashing_before_publication(self):
         with tempfile.TemporaryDirectory() as tmp:
-            fixture = WorkerReceipts(Path(tmp))
+            fixture = WorkerReceipts(Path(tmp).resolve())
             file_sha = sentinel.lab.file_sha
 
             def hash_with_late_save(path):

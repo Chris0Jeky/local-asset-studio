@@ -27,7 +27,7 @@ def observation():
 class MaterialQualificationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name); self.output = self.root / 'evidence'
+        self.root = Path(self.temp.name).resolve(); self.output = self.root / 'evidence'
         self.binary = self.root / 'blender'; self.binary.write_bytes(b'offline executable placeholder')
 
     def result(self, command, **kwargs):
@@ -67,7 +67,7 @@ class MaterialQualificationTests(unittest.TestCase):
         # Model home expansion without creating files in the actual user's home.
         original_expanduser = Path.expanduser
         def expanduser(path):
-            return self.binary if str(path) == '~/apps/blender' else original_expanduser(path)
+            return self.binary if path == Path('~/apps/blender') else original_expanduser(path)
         with patch.object(Path, 'expanduser', expanduser):
             with patch.object(qualification, 'run_blender', side_effect=expanded_path):
                 receipt = qualification.qualify('~/apps/blender', self.output)
