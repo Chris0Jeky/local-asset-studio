@@ -1343,8 +1343,15 @@ class Studio:
         base = (root / kind).resolve()   # ComfyUI's output folder may itself be a link to another drive; only leaving its target is an escape
         return inside(base, base / str(output.get("subfolder") or "") / str(output.get("filename") or ""))
 
+    def _verified_output_bytes(self, asset_id, privacy):
+        path, asset = self.assets.file_entry(asset_id, privacy=privacy)
+        return review_media.checked_bytes(path, asset['sha256'])
+
     def index_outputs(self, job, advise=True, known=None):
         for index, output in enumerate(job.get("outputs", [])):
+            # Only share verified bytes within this output. Never cache between
+            # jobs, privacy scopes or subsequent indexing calls.
+            verified = None
             try:
                 source = self.output_path(output, job)
                 asset_id = self.assets.asset_id(job, index)   # register() returns this id untouched for a known output of the same privacy
@@ -1356,14 +1363,15 @@ class Studio:
             if (output.get('asset_id') and output.get('media_type', 'image') == 'image'
                     and (job.get('look') or {}).get('options', {}).get('quiet_wall') is True and 'text_safe' not in output):
                 try:
-                    path, asset = self.assets.file_entry(output['asset_id'],privacy=job.get('privacy','regular'))
-                    output['text_safe'] = review_media.text_safe_metrics(review_media.checked_bytes(path, asset['sha256']))
+                    verified = self._verified_output_bytes(output['asset_id'], job.get('privacy', 'regular'))
+                    output['text_safe'] = review_media.text_safe_metrics(verified)
                 except (OSError, ValueError, sqlite3.Error) as exc:
                     output['text_safe'] = {'error': str(exc)[:200]}
             if advise and output.get('asset_id') and output.get('media_type', 'image') == 'image' and 'empty_picture' not in output:
                 try:
-                    path, asset = self.assets.file_entry(output['asset_id'],privacy=job.get('privacy','regular'))
-                    output['empty_picture'] = review_media.empty_picture(review_media.checked_bytes(path, asset['sha256']))
+                    if verified is None:
+                        verified = self._verified_output_bytes(output['asset_id'], job.get('privacy', 'regular'))
+                    output['empty_picture'] = review_media.empty_picture(verified)
                 except Exception: output['empty_picture'] = ''  # Advisory only: an unreadable picture keeps its outcome and is not retried.
 
     def asset_reference(self, asset_id, *, privacy='regular', creation_privacy='regular'):

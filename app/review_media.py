@@ -18,6 +18,24 @@ PREVIEW_EDGE = 1536
 FULL_CROP = [0, 0, 10000, 10000]
 
 
+def _half_edge_density(grey, left, right):
+    """Count exactly the in-half horizontal and vertical luminance pairs (no wrap)."""
+    from PIL import ImageChops
+
+    height = grey.height
+    width = right - left
+    pairs = (width - 1) * height + width * (height - 1)
+    hits = 0
+    # ImageChops and histogram run in Pillow on bounded 8-bit planes. Work one
+    # axis at a time. Separate slices omit the middle seam and the outside edges.
+    for dx, dy in ((1, 0), (0, 1)):
+        with grey.crop((left, 0, right - dx, height - dy)) as first, \
+                grey.crop((left + dx, dy, right, height)) as second, \
+                ImageChops.difference(first, second) as diff:
+            hits += sum(diff.histogram()[16:])
+    return hits / pairs
+
+
 def text_safe_metrics(data):
     """Detail proxy, never text legibility or art acceptance. EXIF-oriented, alpha on mid-grey.
 
@@ -33,18 +51,9 @@ def text_safe_metrics(data):
         with Image.new('RGBA', image.size, (128, 128, 128, 255)) as background:
             background.alpha_composite(image)
             with background.convert('L') as grey:
-                width, height = grey.size; pixels = grey.tobytes(); densities = []
-                for left, right in ((0, width // 2), (width // 2, width)):
-                    edges = pairs = 0
-                    for y in range(height):
-                        for x in range(left, right):
-                            value = pixels[y * width + x]
-                            if x + 1 < right:
-                                pairs += 1; edges += abs(value - pixels[y * width + x + 1]) >= 16
-                            if y + 1 < height:
-                                pairs += 1; edges += abs(value - pixels[(y + 1) * width + x]) >= 16
-                    densities.append(edges / pairs)
-        left, right = densities
+                middle = grey.width // 2
+                left = _half_edge_density(grey, 0, middle)
+                right = _half_edge_density(grey, middle, grey.width)
         return {'method': 'adjacent-luma-v1', 'sample_size': list(image.size), 'threshold': 16,
                 'left_edge_density': left, 'right_edge_density': right,
                 'left_right_ratio': left / right if right else None,
