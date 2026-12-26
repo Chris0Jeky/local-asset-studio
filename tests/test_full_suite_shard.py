@@ -105,6 +105,28 @@ class ShardSelectionTests(unittest.TestCase):
         self.assertNotIn("test_big", outputs[1])
         self.assertRegex(outputs[1], r"END test_small_a\.T\.test_0 \d+\.\d{3}s")
 
+    def test_worker_refuses_empty_discovery_and_empty_shard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "test_one.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_one(self): pass\n",
+                encoding="utf-8",
+            )
+            for pattern, shard in (("test_typo*.py", "1/1"), ("test_one.py", "2/2")):
+                with self.subTest(pattern=pattern, shard=shard):
+                    run = subprocess.run(
+                        [sys.executable, str(HERE / "full_suite_lifetime_worker.py"),
+                         "--start-dir", directory, "--pattern", pattern, "--shard", shard,
+                         "--traceback-after", "60", "--shutdown-traceback-after", "5"],
+                        capture_output=True, text=True, timeout=60, cwd=HERE.parent,
+                    )
+                    self.assertEqual(run.returncode, 1, run.stderr)
+                    self.assertIn("no tests selected", run.stderr)
+                    self.assertIn(pattern, run.stderr)
+                    self.assertIn(shard, run.stderr)
+                    self.assertIn("LIFETIME SUITE COMPLETE: failure", run.stderr)
+                    self.assertNotIn("LIFETIME SUITE COMPLETE: success", run.stderr)
+                    self.assertIn("LIFETIME SHUTDOWN:", run.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

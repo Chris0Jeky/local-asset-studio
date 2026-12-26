@@ -127,7 +127,8 @@ def _session(directory, identifier):
 def _saved_png(working):
     """A bounded, complete PNG snapshot; a save that changes the open file or replaces its name is retryable."""
     message = 'The working PNG is incomplete or still saving. Let Krita finish saving, then bring it back again'
-    def stamp(info): return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    def content(info): return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    def stamp(info): return content(info) + (info.st_ctime_ns,)
     try:
         with working.open('rb') as stream:
             before = os.fstat(stream.fileno())
@@ -135,7 +136,8 @@ def _saved_png(working):
             raw = stream.read(MAX_BYTES + 1)
             after = os.fstat(stream.fileno())
         if len(raw) > MAX_BYTES: raise KritaEditError('The saved file exceeds 20 MiB and cannot be imported')
-        if stamp(before) != stamp(after) or stamp(after) != stamp(working.stat()): raise KritaEditError(message)
+        # On Windows (Python 3.12+) ctime is the last change on an open handle but the creation time on a path, so only handles compare it.
+        if stamp(before) != stamp(after) or content(after) != content(working.stat()): raise KritaEditError(message)
         if not raw.endswith(PNG_END): raise KritaEditError(message)
         with Image.open(io.BytesIO(raw), formats=('PNG',)) as decoded:
             width, height = decoded.size

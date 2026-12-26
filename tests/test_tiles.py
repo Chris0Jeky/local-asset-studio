@@ -41,10 +41,13 @@ def ramp(size=64, step=4):
 
 def lit_texture(size=256):
     """A fine checker under one period of cosine light: periodic, so it tiles, but visibly lit from one side."""
-    image = Image.new("RGB", (size, size))
-    image.putdata([tuple(int(120 + 50 * math.cos(2 * math.pi * x / size) + (8 if (x // 2 + y // 2) % 2 else -8)) for _ in range(3))
-                   for y in range(size) for x in range(size)])
-    return image
+    # Light varies only with x; the checker has two row phases, each held
+    # for two rows. Build them once instead of allocating a tuple per pixel.
+    light = [120 + 50 * math.cos(2 * math.pi * x / size) for x in range(size)]
+    rows = [bytes(int(value + (8 if (x // 2 + phase) % 2 else -8))
+                  for x, value in enumerate(light)) for phase in (0, 1)]
+    grey = b"".join(rows[(y // 2) % 2] for y in range(size))
+    return Image.frombytes("L", (size, size), grey).convert("RGB")
 
 
 def column_means(image):
@@ -57,6 +60,17 @@ def png(image):
 
 
 class ImageOperationTests(unittest.TestCase):
+    def test_lit_fixture_preserves_original_pixel_formula(self):
+        # Include an incomplete checker repeat, not only power-of-two fixtures.
+        for size in (1, 7, 16):
+            with self.subTest(size=size):
+                expected = bytes(int(120 + 50 * math.cos(2 * math.pi * x / size)
+                                     + (8 if (x // 2 + y // 2) % 2 else -8))
+                                 for y in range(size) for x in range(size) for _ in range(3))
+                image = lit_texture(size)
+                self.assertEqual((image.mode, image.size), ("RGB", (size, size)))
+                self.assertEqual(image.tobytes(), expected)
+
     def test_roll_half_moves_every_pixel_by_half_with_wrap(self):
         source = Image.new("RGB", (16, 16)); source.putdata([(x * 16, y * 16, 7) for y in range(16) for x in range(16)])
         rolled = tiles.roll_half(source)
