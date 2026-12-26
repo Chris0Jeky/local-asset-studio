@@ -1,0 +1,127 @@
+{
+  "cases_each": 7364,
+  "changed_skip_occurrences": [
+    {
+      "case": "test_model_intake.IntakePublicationTests.test_same_size_mutation_is_detected",
+      "case_index": 26,
+      "group_index": 325,
+      "main_skipped": false,
+      "pr_skipped": true
+    }
+  ],
+  "december_pr_fit_digest": "95827dec7eeeb8d7a0aba46624f476ed000b3032bcb5146afe42c018edca6451",
+  "main_fixed_plans": {
+    "checked_in": {
+      "assignment_sha256": "c3d7d16dcebfc43a6ef26e4e716899b84eb15400cba85a976fa5c2aeb01a4f21",
+      "max_test_s": 603.451,
+      "shard_sd_s": 99.655,
+      "shard_test_s": [
+        402.674,
+        565.544,
+        603.451,
+        373.486
+      ],
+      "total_test_s": 1945.155,
+      "unknown_cases": 1448,
+      "unknown_id_prefixes": 147,
+      "unknown_test_s": 466.566
+    },
+    "october_training_only": {
+      "assignment_sha256": "d567d0b0c4c077cd3b994f5862fbe7a8ba4d082faeef380db06705cb3fe8ce4c",
+      "max_test_s": 546.942,
+      "shard_sd_s": 49.598,
+      "shard_test_s": [
+        522.836,
+        430.563,
+        546.942,
+        444.814
+      ],
+      "total_test_s": 1945.155,
+      "unknown_cases": 1421,
+      "unknown_id_prefixes": 144,
+      "unknown_test_s": 458.095
+    },
+    "plain_count": {
+      "assignment_sha256": "4f2c352fe0b78c56d20c2887e270ed23ff384c063a85c60d300968b9d133d3f3",
+      "max_test_s": 568.253,
+      "shard_sd_s": 56.641,
+      "shard_test_s": [
+        568.253,
+        490.637,
+        477.562,
+        408.703
+      ],
+      "total_test_s": 1945.155,
+      "unknown_cases": 7364,
+      "unknown_id_prefixes": 707,
+      "unknown_test_s": 1945.155
+    }
+  },
+  "main_pr_trained_plan": {
+    "assignment_sha256": "0b88ee87d95e9ae714321bf5cec7a9a88b294e55249cd2af3c4631fc90b3dc85",
+    "max_test_s": 511.91,
+    "shard_sd_s": 15.291,
+    "shard_test_s": [
+      511.91,
+      482.931,
+      478.296,
+      472.018
+    ],
+    "total_test_s": 1945.155,
+    "unknown_cases": 0,
+    "unknown_id_prefixes": 0,
+    "unknown_test_s": 0
+  },
+  "main_run": 51886639296,
+  "metric": "counterfactual END seconds, not wall time",
+  "october_fit_digest": "5a38ee9fd509623bba934fe781c20f95992801d3fceedbfb144225771c36f8da",
+  "pr_fixed_plans": {
+    "checked_in": {
+      "assignment_sha256": "c3d7d16dcebfc43a6ef26e4e716899b84eb15400cba85a976fa5c2aeb01a4f21",
+      "max_test_s": 606.92,
+      "shard_sd_s": 64.883,
+      "shard_test_s": [
+        429.798,
+        485.512,
+        606.92,
+        531.465
+      ],
+      "total_test_s": 2053.695,
+      "unknown_cases": 1448,
+      "unknown_id_prefixes": 147,
+      "unknown_test_s": 530.931
+    },
+    "october_training_only": {
+      "assignment_sha256": "d567d0b0c4c077cd3b994f5862fbe7a8ba4d082faeef380db06705cb3fe8ce4c",
+      "max_test_s": 551.43,
+      "shard_sd_s": 31.712,
+      "shard_test_s": [
+        551.43,
+        480.199,
+        538.078,
+        483.988
+      ],
+      "total_test_s": 2053.695,
+      "unknown_cases": 1421,
+      "unknown_id_prefixes": 144,
+      "unknown_test_s": 518.071
+    },
+    "plain_count": {
+      "assignment_sha256": "4f2c352fe0b78c56d20c2887e270ed23ff384c063a85c60d300968b9d133d3f3",
+      "max_test_s": 628.245,
+      "shard_sd_s": 90.326,
+      "shard_test_s": [
+        628.245,
+        500.135,
+        546.683,
+        378.632
+      ],
+      "total_test_s": 2053.695,
+      "unknown_cases": 7364,
+      "unknown_id_prefixes": 707,
+      "unknown_test_s": 2053.695
+    }
+  },
+  "pr_run": 51885015698,
+  "same_tree": "c0d963e959c3216438082d292a379f31cba942f0"
+}

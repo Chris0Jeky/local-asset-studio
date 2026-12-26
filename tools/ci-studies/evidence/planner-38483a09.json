@@ -1,0 +1,34 @@
+{
+  "checkout": "38483a099207bc3fc609bd01caba25bd1534316c",
+  "inventories": {
+    "checkout": {
+      "cases": 7364,
+      "groups": 707,
+      "inventory_sha256": "9cd8d10e904241a178f19e9fdb0fcd73a37091402981c7027cc76484e4c84180",
+      "ordered_assignments_sha256": "2bb674a54532cd2e95f320f520b0d09baab54e1a7c93fab8c2e03a3a82e6fa03",
+      "repeated_case_occurrences": 20
+    },
+    "holdout": {
+      "cases": 5681,
+      "groups": 565,
+      "inventory_sha256": "aae844beb25b3555640491915d381d143e30df78a5dbb733453e17e5a3420c10",
+      "ordered_assignments_sha256": "8ba51e2b5e7b795a19f3fc6f43c4305e68bc124baa1431c679d22cc407eb1821",
+      "repeated_case_occurrences": 19
+    },
+    "training": {
+      "cases": 5658,
+      "groups": 563,
+      "inventory_sha256": "30d19f1ef8e3232d6527942bc11af9c70e3f39e09a45e8dd468e05a44d679656",
+      "ordered_assignments_sha256": "e63eab553b2be1f8850dc8bb7a58b6d0da792171f421db70345472f1ef82fead",
+      "repeated_case_occurrences": 19
+    }
+  },
+  "plans_per_inventory": [
+    "checked_in",
+    "count",
+    "historical_fit",
+    "dec_pr_fit"
+  ],
+  "weights_sha256": "d50759222f71102be67a706f84488cf41ff6a626269983ef80fcad7a2d3e18dd",
+  "worker_sha256": "88caa7f31b4afea7d45db285906b90b1ebf700d9ef558e6c4c9ba50d87923424"
+}

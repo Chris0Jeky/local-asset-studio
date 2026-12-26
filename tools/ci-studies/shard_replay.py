@@ -129,13 +129,13 @@ def weight_map(weights):
     return weights
 
 
-def receipt(directory):
+def receipt(directory, *, baseline_root=ROOT):
     inv, run, listing = [read(directory / f"{name}.json") for name in ("inventory", "run", "jobs")]
     need(run["status"] == "completed" and run["conclusion"] == "success", "refusing incomplete/failed run")
     need(run["path"] == ".github/workflows/full-suite-lifetime.yml", "wrong workflow")
     need(run["repository"]["full_name"].lower() == "chris0jeky/local-asset-studio", "wrong repository")
-    need(inv["worker_sha256"] == source_hash(ROOT / WORKER) and
-         inv["weights_sha256"] == source_hash(ROOT / WEIGHTS),
+    need(inv["worker_sha256"] == source_hash(baseline_root / WORKER) and
+         inv["weights_sha256"] == source_hash(baseline_root / WEIGHTS),
          "baseline planner or weights differ; cannot reproduce historical assignment")
     jobs = listing["jobs"]
     need(listing["total_count"] == len(jobs) and len({j["id"] for j in jobs}) == len(jobs), "incomplete job list")
@@ -153,7 +153,7 @@ def receipt(directory):
     need(n >= 2 and sorted(shards) == list(range(1, n + 1)) and all(t == n for t, _ in shards.values()),
          "incomplete shard set")
     groups = inv["groups"]
-    baseline = weight_map(read(ROOT / WEIGHTS)["seconds_per_test"])
+    baseline = weight_map(read(baseline_root / WEIGHTS)["seconds_per_test"])
     owners = plan(groups, n, baseline)
     times, skipped, suites, job_s, setup_s, ids, means = {}, [], [], [], [], [], defaultdict(list)
     for i, selected in enumerate(owners, 1):
@@ -188,22 +188,37 @@ def receipt(directory):
 
 
 def fit(directory):
-    _, _, means, evidence, _ = receipt(directory)
+    return fit_receipt(receipt(directory))
+
+
+def fit_receipt(admitted):
+    _, _, means, evidence, _ = admitted
     weights = {name: statistics.mean(samples) for name, samples in means.items()}
     return {"format": 1, "training": evidence, "weights": weights, "weights_digest": digest(weights)}
 
 
 def score(directory, frozen):
+    return score_receipt(receipt(directory), frozen)
+
+
+def score_receipt(admitted, frozen):
     need(frozen["format"] == 1 and digest(frozen["weights"]) == frozen["weights_digest"], "invalid frozen weights")
     trained = weight_map(frozen["weights"])
-    groups, times, observations, h, baseline = receipt(directory)
+    _, _, _, h, baseline = admitted
     t = frozen["training"]
     need(t["run"] != h["run"] and t["commit"] != h["commit"] and timestamp(t["finish"]) < timestamp(h["start"]),
          "holdout overlaps training or reuses its run/commit")
     need(all(t[key] == h[key] for key in ("worker_sha256", "weights_sha256", "workflow", "shards")),
          "incompatible experiments")
+    table = plan_table(admitted, {"checked_in": baseline, "plain_count": {}, "training_only": trained})
+    return {"metric": "counterfactual END seconds, not wall time", "training": t, "holdout": h,
+            "weights_digest": frozen["weights_digest"], "plans": table}
+
+
+def plan_table(admitted, maps):
+    groups, times, observations, h, _ = admitted
     table = {}
-    for label, weights in (("checked_in", baseline), ("plain_count", {}), ("training_only", trained)):
+    for label, weights in maps.items():
         owned = plan(groups, h["shards"], weights)
         loads = [sum(times[g] for g in bucket) for bucket in owned]
         unknown = {k: v for k, v in observations.items() if k not in weights}
@@ -212,8 +227,7 @@ def score(directory, frozen):
                         "unknown_id_prefixes": len(unknown), "unknown_cases": sum(map(len, unknown.values())),
                         "unknown_test_s": round(sum(sum(v) for v in unknown.values()), 3),
                         "assignment_sha256": digest(owned)}
-    return {"metric": "counterfactual END seconds, not wall time", "training": t, "holdout": h,
-            "weights_digest": frozen["weights_digest"], "plans": table}
+    return table
 
 
 def main():

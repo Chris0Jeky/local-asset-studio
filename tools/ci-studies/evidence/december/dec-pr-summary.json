@@ -1,0 +1,45 @@
+{
+  "attempt": 1,
+  "cases": 7364,
+  "commit": "87db6f590d252d5a097c70eb07ff77b802a5b693",
+  "duplicate_occurrences": 20,
+  "finish": "2026-12-26T02:52:00Z",
+  "groups": 707,
+  "inventory_sha256": "9cd8d10e904241a178f19e9fdb0fcd73a37091402981c7027cc76484e4c84180",
+  "jobs": [
+    160413073369,
+    160413073449,
+    160413073196,
+    160413073558
+  ],
+  "observed_job_s": [
+    472.0,
+    523.0,
+    656.0,
+    585.0
+  ],
+  "observed_setup_s": [
+    18.0,
+    20.0,
+    16.0,
+    22.0
+  ],
+  "observed_suite_s": [
+    430.773,
+    485.839,
+    618.958,
+    544.533
+  ],
+  "run": 51885015698,
+  "shards": 4,
+  "skip": [
+    26,
+    23,
+    31,
+    66
+  ],
+  "start": "2026-12-26T02:37:20Z",
+  "weights_sha256": "d50759222f71102be67a706f84488cf41ff6a626269983ef80fcad7a2d3e18dd",
+  "worker_sha256": "88caa7f31b4afea7d45db285906b90b1ebf700d9ef558e6c4c9ba50d87923424",
+  "workflow": 361296727
+}

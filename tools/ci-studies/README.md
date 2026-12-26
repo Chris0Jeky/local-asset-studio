@@ -19,8 +19,44 @@ count balancing. The observed baseline's **suite** max was 734.689 s and **job**
 was 796 s. Setup to the suite step was 42/18/19/18 s. There's **no measured saving in
 job time or runner-minutes**: fixture/setup/teardown, placement, contention and
 run-to-run timing can change. One independent holdout supplies no uncertainty interval
-for generalization. One newer complete training run plus a later untouched complete
-green holdout are needed before even considering a current weight update.
+for generalization. The December same-tree follow-up below is a repeatability check, not a different-workload holdout.
+
+## December forward check: faster estimated balance, still not a rollout
+
+Two green Windows runs became available: [PR, attempt 1](https://github.com/Chris0Jeky/local-asset-studio/actions/runs/51885015698)
+and [main, attempt 1](https://github.com/Chris0Jeky/local-asset-studio/actions/runs/51886639296).
+Their Git checkout commits differ, but their **source tree is identical** (`c0d963e9`).
+The PR finished 50 seconds before main began. Each has 707 whole discovery groups;
+7,364 occurrences (including 20 repeats), identical ordered inventory and exact
+native four-way baseline assignments. One case, a filesystem timestamp-sensitive model-intake
+test, was skipped on the PR but executed on main; the classification comes from the
+receipts, not an inference about the machine. Timing variation is real. No red or
+cancelled run was admitted.
+
+| Maximum sum of END seconds across four shards | PR run | Main run |
+|---|---:|---:|
+| Checked-in weights | 606.920 | 603.451 |
+| Plain count | 628.245 | 568.253 |
+| Frozen October training map | 551.430 | 546.942 |
+| Frozen December PR map | Not scored on its training run | 511.910 |
+
+On main the fresh map's maximum is 91.541 test-seconds lower (15.17%) than the
+checked-in map, with the same 1,945.155 total; the October map saves 56.509 modeled
+test-seconds. The actual longest *baseline job* was 644s (PR: 656s). The checked-in
+table lacks weights for 1,448 main-run case occurrences accounting for 466.566s.
+The candidate did **not** run a new shard assignment on a hosted machine, and no CI
+wall-time or minute reduction is measured. With just two timing samples of the same
+tree, keep production weights unchanged. Next evidence worth collecting: precommit
+the freshly fitted map and compare on a later, different green tree, then measure
+an explicitly approved paired hosted run. No hosted run was initiated by this study.
+
+[Full per-shard results and skip difference](evidence/december/comparison.json).
+Offline verification (from repo root):
+
+```sh
+python tools/ci-studies/december_replay.py > /tmp/las-december.json
+diff -u tools/ci-studies/evidence/december/comparison.json /tmp/las-december.json
+```
 
 ## Qualification
 
@@ -54,17 +90,31 @@ green holdout are needed before even considering a current weight update.
 
 ## Reproduce (no CI execution)
 
-From a checkout of the candidate, run:
+One checkout is sufficient. No separate bundle, credentials, hosted jobs or network
+access are needed for the pinned October replay. Case data in
+`evidence/{training,holdout}-case-ms.jsonl` is scrubbed and reviewable:
+one line per discovery group, successive class names followed by ordered
+`[method, elapsed_ms, skipped_0_or_1]` rows. Group boundaries and repeated IDs
+are retained. No raw job log, machine paths, environment, artifact or account
+metadata is included. These are projections of the two admitted public job
+receipts, not fresh testimony from the provider.
 
 ```sh
-python -m unittest discover -s tools/ci-studies -p 'test_shard_replay.py' -v
+python tools/ci-studies/pinned_pair.py > /tmp/las-replayed.json
+diff -u tools/ci-studies/evidence/windows-shard-pair-202610.json /tmp/las-replayed.json
+python -m unittest discover -s tools/ci-studies -p 'test_*.py' -v
 python -m unittest discover -s tests -p 'test_full_suite_shard.py' -v
+```
 
-A=tools/ci-studies/shard_replay.py
-# With the private evidence bundle, extracted receipts already have inventories.
-python "$A" fit /path/to/receipts/train > /tmp/las-frozen.json
-python "$A" score /path/to/receipts/holdout /tmp/las-frozen.json > /tmp/las-held-out.json
-diff -u tools/ci-studies/evidence/windows-shard-pair-202610.json /tmp/las-held-out.json
+[Planner requalification](evidence/planner-38483a09.json) compares exact group indices in
+each ordered bucket from two real worker versions, not just counts. Checked-in, plain
+count, frozen October and frozen December PR maps all agreed on both historical inventories and the
+clean `38483a09` inventory (7,364 cases across 707 groups; 20 extra repeat occurrences).
+That's 12 comparisons and 48 ordered buckets. This selector check alone does not measure Windows time. To repeat it, use a second, trusted checkout at that revision with its
+test discovery dependencies installed:
+
+```sh
+python tools/ci-studies/planner_parity.py /path/to/trusted-clean-checkout
 ```
 
 For fresh inputs, use an empty receipt directory per run. Download the GitHub REST
@@ -83,5 +133,22 @@ Use the SHA output by checkout's `git log -1 --format=%H` from the job log, and
 matching offline test dependencies in a disposable environment. Discovery **imports**
 test modules; it doesn't run test methods. Only use a trusted checkout. For more than
 one page, assemble all jobs into the same listing; partial listings are refused.
-The standalone study emits JSON to stdout, never writes a weight file, triggers CI,
+Regenerate either public projection using its original checkout, run and jobs, then compare:
+
+```sh
+python tools/ci-studies/pinned_pair.py project training /path/to/training-receipt > /tmp/training.jsonl
+cmp /tmp/training.jsonl tools/ci-studies/evidence/training-case-ms.jsonl
+```
+
+Use `holdout` for the other file. Projection requires original green admission and the
+exact recorded metadata; it will not copy unchecked log text. The standalone study emits JSON to stdout, never writes a weight file, triggers CI,
 or touches default branch.
+
+For December, qualify each original receipt using its exact, clean, trusted Git checkout
+(PR `87db6f590d252d5a097c70eb07ff77b802a5b693`, main `38483a099207bc3fc609bd01caba25bd1534316c`).
+After fetching the same fields and discovering the inventory as above,
+`python tools/ci-studies/project_native.py CHECKOUT RECEIPT NEW_OUTPUT_DIR` records the
+actual Git tree plus strictly projected rows and metadata. Compare `case-ms.jsonl`,
+`summary.json` and `source.json` with the corresponding `dec-pr-*` or `dec-main-*`
+files. The four pinned timing files contain only public case IDs, elapsed milliseconds
+and skip bits. The repository includes all four; no raw logs or external packet needed.
