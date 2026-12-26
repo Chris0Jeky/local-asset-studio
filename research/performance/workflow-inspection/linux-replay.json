@@ -1,0 +1,100 @@
+{
+  "python": "3.12.16",
+  "platform": "Linux",
+  "pairs": 9,
+  "baseline": "38483a099207bc3fc609bd01caba25bd1534316c",
+  "fixture": {
+    "pins": 194,
+    "present_pins": 97,
+    "non_model_files": 1024,
+    "extra_weights": 1
+  },
+  "cases": {
+    "no_weights": {
+      "before": {
+        "counts": {
+          "manifest_reads": 1,
+          "pin_rows": 194,
+          "walks": 2,
+          "disk_usage": 1
+        },
+        "median_ms": 118.62,
+        "samples_ms": [
+          108.215,
+          108.831,
+          118.62,
+          97.251,
+          191.106,
+          107.382,
+          140.281,
+          147.16,
+          119.736
+        ]
+      },
+      "after": {
+        "counts": {
+          "manifest_reads": 0,
+          "pin_rows": 0,
+          "walks": 0,
+          "disk_usage": 0
+        },
+        "median_ms": 0.033,
+        "samples_ms": [
+          0.033,
+          0.025,
+          0.025,
+          0.038,
+          0.068,
+          0.047,
+          0.031,
+          0.034,
+          0.026
+        ]
+      },
+      "same_full_report": true
+    },
+    "weights": {
+      "before": {
+        "counts": {
+          "manifest_reads": 1,
+          "pin_rows": 194,
+          "walks": 2,
+          "disk_usage": 1
+        },
+        "median_ms": 115.933,
+        "samples_ms": [
+          105.247,
+          111.779,
+          115.786,
+          115.933,
+          118.306,
+          242.911,
+          153.623,
+          100.234,
+          131.453
+        ]
+      },
+      "after": {
+        "counts": {
+          "manifest_reads": 0,
+          "pin_rows": 0,
+          "walks": 2,
+          "disk_usage": 0
+        },
+        "median_ms": 14.685,
+        "samples_ms": [
+          13.165,
+          20.27,
+          11.009,
+          20.048,
+          15.04,
+          10.55,
+          14.685,
+          27.531,
+          10.21
+        ]
+      },
+      "same_full_report": true
+    }
+  }
+}

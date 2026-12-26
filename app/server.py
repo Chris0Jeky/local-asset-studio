@@ -2332,8 +2332,13 @@ class Studio:
         except (URLError, OSError, ValueError): info = {}; available = False
         ui_only = {"Note", "MarkdownNote", "Reroute", "PrimitiveNode", "PrimitiveBoolean", "PrimitiveFloat", "PrimitiveInt"}
         missing_nodes = sorted(set(classes) - set(info) - aliases - ui_only) if available else []
-        inventory = self.library.snapshot()["inventory"]
-        names = {m["file"].split("/", 1)[-1] for m in inventory} | {Path(m["file"]).name for m in inventory}
+        # A static filename check is independent of curated pin/install state. Graphs
+        # with no weight literals have nothing to match on disk. Do not cache either result.
+        names = set()
+        if models:
+            for row in self.library.inventory():
+                name = row["file"]
+                names.update((name.split("/", 1)[-1], Path(name).name))
         return {"format": "Visual workflow" if visual else "API graph", "node_count": len(classes), "missing_nodes": missing_nodes,
                 "models": sorted(models), "missing_models": sorted(m for m in models if m not in names), "schema_available": available,
                 "note": "Static dependency inspection only. No graph was run or code installed. Bypassed nodes are included; filenames selected dynamically may be absent." if available else "ComfyUI is offline: missing node status is unknown. Model filenames were inspected locally; nothing was run."}

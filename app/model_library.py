@@ -189,6 +189,32 @@ class ModelLibrary:
         if moved: item.update(elsewhere=str(moved), verification='kept-in-another-folder', installable=False, install_note=extra_model_paths.note(moved))
         return item
 
+    def inventory(self, extra=None):
+        """Observe installed filenames, independent of curated pins, receipts and disk capacity."""
+        if extra is None: extra, _ = extra_model_paths.folders(self.comfy)
+        inventory = []
+        if self.models.is_dir():
+            for path in self.models.rglob("*"):
+                if path.suffix.lower() in SUFFIXES and path.is_file() and path.resolve().is_relative_to(self.models):
+                    try:size=path.stat().st_size
+                    except FileNotFoundError:continue   # deleted between the scan and the stat; any other error stays loud
+                    relative = path.relative_to(self.models)
+                    inventory.append({"file": relative.as_posix(), "bytes": size, "folder": relative.parts[0]})
+        listed = {item["file"] for item in inventory}
+        for folder, bases in extra.items():
+            for base in bases:
+                if any(root.is_relative_to(self.models) for root in extra_model_paths.roots({folder: [base]})): continue   # a checkout that points back at this library
+                for path in extra_model_paths.files(base):
+                    if path.suffix.lower() not in SUFFIXES: continue
+                    file = folder + "/" + path.relative_to(base).as_posix()
+                    if file in listed: continue
+                    try:
+                        if not path.is_file(): continue
+                        size = path.stat().st_size
+                    except OSError: continue
+                    listed.add(file); inventory.append({"file": file, "bytes": size, "folder": folder, "elsewhere": str(path)})
+        return inventory
+
     def snapshot(self):
         manifest = self.manifest(); extra, extra_problem = extra_model_paths.folders(self.comfy)
         assets = []
@@ -200,25 +226,7 @@ class ModelLibrary:
                                    install_note="This pin is malformed and was not checked: " + str(exc)[:200]))
         folders = [self._folder_row(key, label) for key, label in FOLDERS.items()]
         folders += [{"id": key, "label": label, "path": str(self.folder(key))} for key, label in [("input", "Reference inputs"), ("output", "Generated outputs"), ("workflows", "Editable workflows"), ("downloads", "Browser downloads")]]
-        inventory = []
-        if self.models.is_dir():
-            for path in self.models.rglob("*"):
-                if path.is_file() and path.suffix.lower() in SUFFIXES and path.resolve().is_relative_to(self.models):
-                    try:size=path.stat().st_size
-                    except FileNotFoundError:continue   # deleted between the scan and the stat; any other error stays loud
-                    inventory.append({"file": path.relative_to(self.models).as_posix(), "bytes": size, "folder": path.relative_to(self.models).parts[0]})
-        listed = {item["file"] for item in inventory}
-        for folder, bases in extra.items():
-            for base in bases:
-                if any(root.is_relative_to(self.models) for root in extra_model_paths.roots({folder: [base]})): continue   # a checkout that points back at this library
-                for path in extra_model_paths.files(base):
-                    file = folder + "/" + path.relative_to(base).as_posix()
-                    if file in listed or path.suffix.lower() not in SUFFIXES: continue
-                    try:
-                        if not path.is_file(): continue
-                        size = path.stat().st_size
-                    except OSError: continue
-                    listed.add(file); inventory.append({"file": file, "bytes": size, "folder": folder, "elsewhere": str(path)})
+        inventory = self.inventory(extra)
         disk = shutil.disk_usage(self.models if self.models.exists() else self.root)
         return {"assets": assets, "collections": manifest.get("collections", []), "folders": folders,
                 "inventory": inventory, "storage": {"free_bytes": disk.free, "total_bytes": disk.total, "reserve_bytes": RESERVE_BYTES},
