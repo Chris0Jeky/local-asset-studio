@@ -3250,9 +3250,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/assets/") and path.endswith("/thumb") and len(path.split("/")) == 5:
                 query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
                 asset_id=path.split('/')[3]
-                asset=self.studio.assets.get(asset_id,privacy=scope)
-                file, etag = asset_thumbs.thumbnail(self.studio.assets,asset_id,asset_thumbs.requested_size(query.get('w')),privacy=scope)
-                return self._local_file(file,etag=etag,content_type=asset_thumbs.CONTENT_TYPE,immutable=asset_thumbs.names_content(query.get('v'),etag),private=asset.get('privacy')=='private')
+                file, etag, private = asset_thumbs.http_thumbnail(self.studio.assets,asset_id,query.get('w'),privacy=scope)
+                return self._local_file(file,etag=etag,content_type=asset_thumbs.CONTENT_TYPE,immutable=asset_thumbs.names_content(query.get('v'),etag),private=private)
             if path.startswith("/api/exports/"):
                 identifier = path.rsplit("/", 1)[-1]
                 if not re.fullmatch(r"[0-9a-f]{32}", identifier): raise StudioError("Invalid export")

@@ -2,12 +2,13 @@
 
 Workspace media is content-addressed and never rewritten, so a thumbnail is keyed by the asset's SHA-256, the
 requested long edge and THUMB_VERSION; a repeat request is a file read under `<workspace>/thumbs/`. Decodes run
-behind a small semaphore: the server is a ThreadingHTTPServer and one library page asks for many previews at once.
+in bounded, per-target slots: the server is a ThreadingHTTPServer and one library page asks for many previews at once.
 Thumbnails are WEBP (alpha kept), EXIF-transposed and never upscaled. A thumbnail is a view, never evidence:
 exports, references and review keep reading the original through `AssetWorkspace.file()`.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import re
 import threading
 import uuid
@@ -21,9 +22,24 @@ DEFAULT_SIZE = 384
 # cached file names, ETags and the ?v= of every thumbnail URL then all change, so no browser keeps an old rendering.
 THUMB_VERSION = 1
 CONTENT_TYPE = "image/webp"
-MAX_PARALLEL_DECODES = 2
-_DECODES = threading.BoundedSemaphore(MAX_PARALLEL_DECODES)
 SHA256 = re.compile(r"[0-9a-f]{64}")
+MAX_PARALLEL_DECODES = 2
+_SLOTS = threading.Condition()
+_ACTIVE_TARGETS = set()  # at most MAX_PARALLEL_DECODES paths, including encoding and atomic publication
+
+
+@contextmanager
+def _decode_slot(target):
+    # A duplicate waiter must not occupy a second slot: other thumbnails can still progress.
+    with _SLOTS:
+        _SLOTS.wait_for(lambda: target not in _ACTIVE_TARGETS and len(_ACTIVE_TARGETS) < MAX_PARALLEL_DECODES)
+        _ACTIVE_TARGETS.add(target)
+    try:
+        yield
+    finally:
+        with _SLOTS:
+            _ACTIVE_TARGETS.remove(target)
+            _SLOTS.notify_all()
 
 
 def requested_size(values):
@@ -68,7 +84,18 @@ def render(source, size):
 def thumbnail(workspace, asset_id, size=DEFAULT_SIZE, *, privacy='regular'):
     """(path, etag) of the cached thumbnail for an image asset, rendering it once. WorkspaceError for anything else."""
     if size not in SIZES: raise WorkspaceError("Unsupported thumbnail size", code="invalid_thumbnail_size")
-    asset = workspace.get(asset_id,privacy=privacy)
+    asset = workspace.get(asset_id, privacy=privacy)
+    return _thumbnail_for_asset(workspace, asset, size, privacy)
+
+
+def http_thumbnail(workspace, asset_id, widths, *, privacy):
+    """Use one scoped row for both the cache path and HTTP privacy decision."""
+    asset = workspace.get(asset_id, privacy=privacy)
+    path, tag = _thumbnail_for_asset(workspace, asset, requested_size(widths), privacy)
+    return path, tag, asset.get("privacy") == "private"
+
+
+def _thumbnail_for_asset(workspace, asset, size, privacy):
     if asset["media_type"] != "image":
         raise WorkspaceError("Only image assets have thumbnails", status=404, code="thumbnail_unavailable")
     digest = asset["sha256"]
@@ -80,10 +107,10 @@ def thumbnail(workspace, asset_id, size=DEFAULT_SIZE, *, privacy='regular'):
     if folder.is_symlink() or target.is_symlink() or folder.resolve().parent != root.resolve():
         raise WorkspaceError('Thumbnail storage must remain in its own workspace directory', code='thumbnail_unavailable')
     if target.is_file(): return target, tag
-    source = workspace.file(asset_id,privacy=privacy)
     from PIL import Image
-    with _DECODES:
-        if target.is_file(): return target, tag  # another request rendered it while this one waited
+    with _decode_slot(target):
+        if target.is_file(): return target, tag  # another request published while this one waited
+        source = workspace.file(asset["id"], privacy=privacy)
         try: image = render(source, size)
         except (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
             raise WorkspaceError("The image could not be decoded for a thumbnail; open the original instead",
