@@ -82,9 +82,9 @@ def source_reference(asset):
 class FixtureObservations:
     """Synthetic inputs, real SQLite query/cursor ownership; no copied media or jobs."""
     def __init__(self, identity):
-        # A plain folder: a TemporaryDirectory's own finalizer can run before ours at exit and warn.
-        self.temp=tempfile.mkdtemp(prefix='studio-browser-assets-')
-        self.workspace=AssetWorkspace(self.temp);self.signature=None;self.sources={}
+        # delete=False: its own finalizer can run before ours at exit and warn; cleanup() still removes the folder.
+        self.temp=tempfile.TemporaryDirectory(prefix='studio-browser-assets-',delete=False)
+        self.workspace=AssetWorkspace(self.temp.name);self.signature=None;self.sources={}
         with self.workspace.connection() as db:
             db.execute('UPDATE workspace_identity SET id=? WHERE singleton=1',(identity,))
             self.columns={row['name'] for row in db.execute('PRAGMA table_info(assets)')}
@@ -126,7 +126,7 @@ _OBSERVATIONS={};_OBSERVATION_LOCK=threading.RLock()
 
 def close_fixture_observations():
     with _OBSERVATION_LOCK:
-        for owner in _OBSERVATIONS.values():shutil.rmtree(owner.temp)
+        for owner in _OBSERVATIONS.values():owner.temp.cleanup()
         _OBSERVATIONS.clear()
 
 atexit.register(close_fixture_observations)
