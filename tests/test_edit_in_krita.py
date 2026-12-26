@@ -183,12 +183,12 @@ class EditInKritaTests(unittest.TestCase):
         class ReplacedRead:
             def __init__(self, stream): self.stream = stream
             def __enter__(self): self.stream.__enter__(); return self
-            def __exit__(self, *args): return self.stream.__exit__(*args)
+            def __exit__(self, *args):
+                result = self.stream.__exit__(*args)  # Windows cannot replace a file that is still open for reading.
+                replacement = working.with_suffix('.saving'); replacement.write_bytes(self.raw); replacement.replace(working)
+                return result
             def fileno(self): return self.stream.fileno()
-            def read(self, *args):
-                raw = self.stream.read(*args)
-                replacement = working.with_suffix('.saving'); replacement.write_bytes(raw); replacement.replace(working)
-                return raw
+            def read(self, *args): self.raw = self.stream.read(*args); return self.raw
         def replacing_open(path, *args, **kwargs):
             stream = original_open(path, *args, **kwargs)
             return ReplacedRead(stream) if path == working and args and args[0] == 'rb' else stream
