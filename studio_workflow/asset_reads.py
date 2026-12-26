@@ -161,6 +161,9 @@ def migrate(db):
     db.execute('CREATE INDEX IF NOT EXISTS asset_read_order_v1 ON assets(created_at DESC,id DESC)')
     db.execute('CREATE INDEX IF NOT EXISTS asset_read_active_v1 ON assets(created_at DESC,id DESC) WHERE trashed_at IS NULL')
     db.execute('CREATE INDEX IF NOT EXISTS asset_read_job_v1 ON assets(job_id,created_at DESC,id DESC)')
+    # The membership PK serves collection -> assets. Library detail/selection
+    # reads the opposite direction and requires collection IDs in order.
+    db.execute('CREATE INDEX IF NOT EXISTS asset_read_memberships_v1 ON collection_assets(asset_id,collection_id)')
     for table in ('assets','collections','collection_assets'):
         for action in ('INSERT','UPDATE','DELETE'):
             # Names come solely from the fixed schema above, never request input.

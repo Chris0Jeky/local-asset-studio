@@ -42,6 +42,74 @@ class AssetReadTests(unittest.TestCase):
         self.assertEqual(error.exception.code, code)
         return error.exception
 
+    def test_detailed_reads_do_not_revisit_unrelated_memberships_per_asset(self):
+        # Count SQLite VM instructions, not milliseconds or a planner-specific message.
+        # Keep assets, collections and visible memberships constant; only old assets
+        # accumulate unrelated links between the two measurements.
+        self.seed(120, start=7)
+        selected = [f'asset-{i:06}' for i in range(126, 102, -1)]
+        with self.store.connection() as db:
+            db.executemany('INSERT INTO collections(id,name,created_at) VALUES (?,?,0)',
+                           [(f'col-{i}', f'Collection {i}') for i in range(50)])
+            db.executemany('INSERT INTO collection_assets VALUES (?,?)',
+                           [('col-0', asset) for asset in selected])
+
+        def work(read):
+            ticks = 0
+            connect = self.store.connection
+
+            @contextmanager
+            def instrumented():
+                with connect() as db:
+                    def tick():
+                        nonlocal ticks
+                        ticks += 1
+                        return 0
+                    db.set_progress_handler(tick, 100)
+                    yield db
+
+            with patch.object(self.store, 'connection', instrumented):
+                result = read()
+            return ticks, result
+
+        def sample():
+            page_ticks, page = work(lambda: self.page(limit=len(selected), details=True))
+            sel_ticks, selection = work(lambda: self.selection(selected, details=True))
+            self.assertEqual([a['id'] for a in page['assets']], selected)
+            self.assertEqual([a['collections'] for a in page['assets']], [['col-0']] * len(selected))
+            self.assertEqual([item['id'] for item in selection['items']], selected)
+            return page_ticks, sel_ticks
+
+        before = sample()
+        with self.store.connection() as db:
+            db.executemany('INSERT INTO collection_assets VALUES (?,?)',
+                           ((f'col-{c}', f'asset-{a:06}') for a in range(100) for c in range(1, 50)))
+        after = sample()
+        for name, sparse, dense in zip(('page', 'selection'), before, after):
+            with self.subTest(read=name):
+                self.assertLessEqual(dense, sparse * 2 + 25,
+                                     f'{name} traversed unrelated membership rows: {sparse} -> {dense} ticks')
+
+    def test_existing_memberships_and_cursor_survive_index_install_and_reopen(self):
+        with self.store.connection() as db:
+            db.execute('DROP INDEX IF EXISTS asset_read_memberships_v1')
+            db.executemany('INSERT INTO collections(id,name,privacy,created_at) VALUES (?,?,?,0)',
+                           [('late', 'L', 'regular'), ('early', 'E', 'regular'), ('hidden', 'H', 'private')])
+            db.executemany('INSERT INTO collection_assets VALUES (?,?)',
+                           [(col, 'asset-000005') for col in ('late', 'early', 'hidden')])
+        first = self.page(limit=1, details=True)
+        cursor = first['next_cursor']
+        next_before = self.page(limit=1, details=True, cursor=cursor)
+        self.assertEqual(next_before['assets'][0]['collections'], ['early', 'late'])
+        for _ in range(2):
+            self.store = workspace.AssetWorkspace(self.temp.name)
+            self.assertEqual(self.page(limit=1, details=True), first)
+            self.assertEqual(self.page(limit=1, details=True, cursor=cursor), next_before)
+            with self.store.connection() as db:
+                columns = db.execute('PRAGMA index_info(asset_read_memberships_v1)').fetchall()
+                self.assertEqual([c['name'] for c in columns], ['asset_id', 'collection_id'])
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM collection_assets').fetchone()[0], 3)
+
     def test_pages_have_stable_ties_and_no_missing_or_duplicate_ids(self):
         cursor = None; found = []
         while True:
