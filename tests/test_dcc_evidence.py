@@ -217,7 +217,7 @@ class ProbeIntentTests(unittest.TestCase):
 
     def test_content_pinned_plan_does_not_execute_or_write_source(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp); cfg, exe, asset = self.setup_files(root)
+            root = Path(tmp).resolve(); cfg, exe, asset = self.setup_files(root)
             result = de.probe_intent(cfg, asset, root / 'run')
             self.assertFalse(result['executable'])
             self.assertFalse(result['process_started'])

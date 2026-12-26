@@ -14,6 +14,12 @@ class ThreadingHTTPServer(_ThreadingHTTPServer):
         self._request_lock=threading.Lock(); self._requests={}
         super().__init__(*args, **kwargs)
 
+    def serve_forever(self, poll_interval=0.05):
+        # The stdlib default adds up to 500 ms of idle selector wait per
+        # teardown. Short-lived test listeners need a faster stop poll, not a
+        # shorter client timeout or a shortcut around waiting for handlers.
+        return super().serve_forever(poll_interval=poll_interval)
+
     def get_request(self):
         request, address=super().get_request()
         request.settimeout(self.request_timeout)

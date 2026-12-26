@@ -82,7 +82,8 @@ def source_reference(asset):
 class FixtureObservations:
     """Synthetic inputs, real SQLite query/cursor ownership; no copied media or jobs."""
     def __init__(self, identity):
-        self.temp=tempfile.TemporaryDirectory(prefix='studio-browser-assets-')
+        # delete=False: its own finalizer can run before ours at exit and warn; cleanup() still removes the folder.
+        self.temp=tempfile.TemporaryDirectory(prefix='studio-browser-assets-',delete=False)
         self.workspace=AssetWorkspace(self.temp.name);self.signature=None;self.sources={}
         with self.workspace.connection() as db:
             db.execute('UPDATE workspace_identity SET id=? WHERE singleton=1',(identity,))

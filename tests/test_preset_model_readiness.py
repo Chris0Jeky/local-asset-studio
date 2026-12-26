@@ -14,7 +14,7 @@ from test_server import FakeStudio, server
 class PresetModelReadinessTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         for folder in ('config', 'presets', 'models', 'workflows/api', 'comfy/input'):
             (self.root/folder).mkdir(parents=True)
         (self.root/'config/local.json').write_text(json.dumps({'comfy_root': str(self.root/'comfy')}))
