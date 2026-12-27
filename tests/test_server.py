@@ -1833,6 +1833,24 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(all(call[0][0]=='/object_info' and call[1].get('method','GET')=='GET' for call in s.requests))
         self.assertEqual(s.jobs,{})
 
+    def test_workflow_inspects_live_filenames_not_pin_receipts(self):
+        s = FakeStudio(self.root, [])
+        model = s.library.models / 'loras/sub/fixture.safetensors'
+        model.parent.mkdir(parents=True, exist_ok=True)
+        def inspect(names):
+            graph = {'1': {'class_type': 'Fixture', 'inputs': {'names': names}}}
+            return s.inspect_workflow({'workflow': graph})['missing_models']
+        with patch.object(s, 'node_info', return_value={'Fixture': {}}), \
+             patch.object(s.library, 'snapshot', side_effect=AssertionError('inspected unrelated pins')):
+            with patch.object(Path, 'rglob', side_effect=AssertionError('scanned an unused folder')):
+                self.assertEqual(inspect([]), [])
+            names = ['sub/fixture.safetensors', 'fixture.safetensors', 'missing.gguf']
+            model.write_bytes(b'local fixture')
+            self.assertEqual(inspect(names), ['missing.gguf'])
+            model.unlink()
+            self.assertEqual(inspect(names), sorted(names))
+        self.assertEqual(s.jobs, {})
+
     def test_workflow_inspection_refuses_malformed_subgraph_shapes_with_400(self):
         # These escaped do_POST as AttributeError/TypeError: a dropped connection instead of a 400.
         node={'type':'KSampler','widgets_values':[]};sent=[];studio=self.studio()

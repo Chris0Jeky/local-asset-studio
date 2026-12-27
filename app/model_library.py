@@ -200,6 +200,15 @@ class ModelLibrary:
                                    install_note="This pin is malformed and was not checked: " + str(exc)[:200]))
         folders = [self._folder_row(key, label) for key, label in FOLDERS.items()]
         folders += [{"id": key, "label": label, "path": str(self.folder(key))} for key, label in [("input", "Reference inputs"), ("output", "Generated outputs"), ("workflows", "Editable workflows"), ("downloads", "Browser downloads")]]
+        inventory = self.inventory(extra)
+        disk = shutil.disk_usage(self.models if self.models.exists() else self.root)
+        return {"assets": assets, "collections": manifest.get("collections", []), "folders": folders,
+                "inventory": inventory, "storage": {"free_bytes": disk.free, "total_bytes": disk.total, "reserve_bytes": RESERVE_BYTES},
+                "extra_folders_problem": extra_problem, "model_root": str(self.models), "backend_id": self.backend_id}
+
+    def inventory(self, extra=None):
+        """List current model files. Filenames are not evidence of receipt validity or installability."""
+        if extra is None: extra = self.extra()
         inventory = []
         if self.models.is_dir():
             for path in self.models.rglob("*"):
@@ -219,10 +228,7 @@ class ModelLibrary:
                         size = path.stat().st_size
                     except OSError: continue
                     listed.add(file); inventory.append({"file": file, "bytes": size, "folder": folder, "elsewhere": str(path)})
-        disk = shutil.disk_usage(self.models if self.models.exists() else self.root)
-        return {"assets": assets, "collections": manifest.get("collections", []), "folders": folders,
-                "inventory": inventory, "storage": {"free_bytes": disk.free, "total_bytes": disk.total, "reserve_bytes": RESERVE_BYTES},
-                "extra_folders_problem": extra_problem, "model_root": str(self.models), "backend_id": self.backend_id}
+        return inventory
 
     def _validated_asset(self, asset_id):
         asset=self.asset(asset_id);self.destination(asset)

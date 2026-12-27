@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -108,6 +109,7 @@ def suite_command(
     traceback_after: float = TRACEBACK_AFTER_SECONDS,
     shutdown_traceback_after: float = SHUTDOWN_TRACEBACK_AFTER_SECONDS,
     shard: str | None = None,
+    completion_id: str | None = None,
 ) -> list[str]:
     return [
         sys.executable,
@@ -127,12 +129,17 @@ def suite_command(
         str(traceback_after),
         "--shutdown-traceback-after",
         str(shutdown_traceback_after),
-    ] + (["--shard", shard] if shard else [])
+    ] + (["--shard", shard] if shard else []) + (["--completion-id", completion_id] if completion_id else [])
 
 
 def main() -> int:
     budget = lifetime_budget()
-    command = suite_command(traceback_after=traceback_deadline(budget), shard=shard())
+    # A test or imported native library can end the process cleanly before
+    # unittest returns. Require a receipt from this invocation rather than
+    # accepting exit 0 or generic success text from a nested worker.
+    completion_id = secrets.token_hex(16)
+    command = suite_command(traceback_after=traceback_deadline(budget), shard=shard(),
+                            completion_id=completion_id)
     started = time.monotonic()
     try:
         result = subprocess.run(
@@ -175,6 +182,12 @@ def main() -> int:
             "inspect the creation/allocation trace above",
             file=sys.stderr,
         )
+        return 1
+    # Match anywhere in the text: a thread that outlives the suite can write to the
+    # same unbuffered stderr, so the receipt does not always get a line of its own.
+    if f"LIFETIME WORKER COMPLETE: {completion_id}" not in result.stderr:
+        print("offline suite exited 0 with no completion receipt: the worker ended before "
+              "every selected test had run; the last START marker names where", file=sys.stderr)
         return 1
     return 0
 
