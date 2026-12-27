@@ -2247,12 +2247,12 @@ class Studio:
             try: info = self.node_info(refresh); info_available = isinstance(info, dict)
             except (URLError, HTTPError, TimeoutError, OSError, json.JSONDecodeError, UnicodeError): info, info_available = {}, False
             missing = {}; observations = {}; pin_warnings = {}; fingerprints = self.model_fingerprints()
-            assets = self.library.manifest().get('assets', [])
-            from model_requirements import model_selection
+            from model_requirements import index_pins, model_selection
+            known_pins = index_pins(self.library.manifest().get('assets', []))
             for preset in self.catalog()["presets"]:
                 try:
                     graph, _ = self.graph_for(preset)
-                    for requirement in self.preset_requirements(preset, graph, assets=assets, observations=observations, fingerprints=fingerprints):
+                    for requirement in self.preset_requirements(preset, graph, known_pins=known_pins, observations=observations, fingerprints=fingerprints):
                         if requirement.get('pin_mismatch'): pin_warnings.setdefault(preset.get('id'), []).append(requirement['file'])
                         if requirement['present'] is not True or requirement.get('pin_conflict'):
                             label = requirement['file'] if requirement['present'] is False else 'Unresolved dependency: ' + requirement['file'] + ' — ' + requirement['note']
@@ -2288,12 +2288,12 @@ class Studio:
         return {"id": preset_id, "requirements": self.preset_requirements(preset, graph, fingerprints=self.model_fingerprints()),
                 "nodes": [{"id": key, "type": node.get("class_type")} for key, node in graph.items()], "graph": graph}
 
-    def preset_requirements(self, preset, graph, *, assets=None, observations=None, fingerprints=None):
+    def preset_requirements(self, preset, graph, *, assets=None, known_pins=None, observations=None, fingerprints=None):
         from model_requirements import requirements
         model_root = self.library.models; comfy = self.library.comfy
         if hasattr(self, 'backends'):
             profile = self.backends.profiles[preset.get('backend_id', 'primary')]; model_root = self.backends.models_root(profile); comfy = profile['root']
-        return requirements(self.library, preset, graph, model_root, assets=assets, observations=observations, fingerprints=fingerprints, extra=extra_model_paths.folders(comfy))
+        return requirements(self.library, preset, graph, model_root, assets=assets, known_pins=known_pins, observations=observations, fingerprints=fingerprints, extra=extra_model_paths.folders(comfy))
 
     def inspect_workflow(self, payload):
         data = payload.get("workflow") if isinstance(payload, dict) else None
@@ -2332,7 +2332,8 @@ class Studio:
         except (URLError, OSError, ValueError): info = {}; available = False
         ui_only = {"Note", "MarkdownNote", "Reroute", "PrimitiveNode", "PrimitiveBoolean", "PrimitiveFloat", "PrimitiveInt"}
         missing_nodes = sorted(set(classes) - set(info) - aliases - ui_only) if available else []
-        inventory = self.library.snapshot()["inventory"]
+        # Only filename observations affect this static report; no models means no disk scan.
+        inventory = self.library.inventory() if models else ()
         names = {m["file"].split("/", 1)[-1] for m in inventory} | {Path(m["file"]).name for m in inventory}
         return {"format": "Visual workflow" if visual else "API graph", "node_count": len(classes), "missing_nodes": missing_nodes,
                 "models": sorted(models), "missing_models": sorted(m for m in models if m not in names), "schema_available": available,

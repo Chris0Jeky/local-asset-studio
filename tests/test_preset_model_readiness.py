@@ -171,6 +171,32 @@ class PresetModelReadinessTests(unittest.TestCase):
         self.assertIsNone(row['asset_id']); self.assertFalse(row['installable'])
         self.assertIn('Multiple exact-path', row['install_note'])
 
+    def test_readiness_inspection_and_library_observe_one_live_catalog_without_reusing_results(self):
+        relative = 'loras/shared.safetensors'
+        self.graph = {'1': {'class_type': 'LoraLoader', 'inputs': {'lora_name': 'shared.safetensors'}}}
+        self.schema = {'LoraLoader': {'input': {}, 'output': []}}
+        primary = self.pin(relative, 'first')
+        self.pin(relative, 'second')
+        target = self.put(relative)
+        studio = self.studio()
+        self.assertTrue(all(not r['verified'] for r in studio.library.snapshot()['assets']))
+        with patch.object(studio.library, 'snapshot', side_effect=AssertionError('unrelated snapshot')):
+            report = self.health(studio)
+            self.assertIn('Multiple exact-path pins', report['missing_models']['fixture'][0])
+            with patch.object(studio, 'node_info', return_value=self.schema):
+                self.assertEqual(studio.inspect_workflow({'workflow': self.graph})['missing_models'], [])
+            # A present filename is not a valid installer or receipt: only the next
+            # health poll may observe that the duplicate pin has been removed.
+            (self.root/'models/library.json').write_text(json.dumps({'assets': [primary]}))
+            self.assertNotIn('fixture', self.health(studio)['missing_models'])
+            target.unlink()
+            self.assertIn(relative, self.health(studio)['missing_models']['fixture'])
+            with patch.object(studio, 'node_info', return_value=self.schema):
+                self.assertEqual(studio.inspect_workflow({'workflow': self.graph})['missing_models'], ['shared.safetensors'])
+        row = studio.library.snapshot()['assets'][0]
+        self.assertFalse(row['present'])
+        self.assertFalse(row['verified'])
+
     def test_invalid_loader_paths_remain_unknown_and_never_escape(self):
         studio = self.studio()
         for value in ('../escape.pth', '/absolute.pth', 'C:/absolute.pth', 'part:stream.pth', 'a//b.pth'):

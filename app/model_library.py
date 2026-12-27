@@ -15,6 +15,7 @@ from download_contracts import InstallLease, asset_id as checked_id, download_so
 from studio_workflow.model_contracts import FOLDERS, SUFFIXES
 import extra_model_paths
 INSTALL_SUFFIX = ".safetensors"
+MANUAL_FORMAT = "Automatic installation supports safetensors weights only"
 RESERVE_BYTES = 20 * 1024**3
 
 
@@ -91,7 +92,7 @@ class ModelLibrary:
         """The install target. Pin-only kinds (.pt/.pth/.gguf/.onnx) are refused here."""
         target = self.locate(asset)
         if target.suffix != INSTALL_SUFFIX:
-            raise ValueError("Automatic installation supports safetensors weights only")
+            raise ValueError(MANUAL_FORMAT)
         return target
 
     def install_block(self, asset, present=None, extra=None):
@@ -101,14 +102,22 @@ class ModelLibrary:
         queued receipt exists; refuse it here instead. An already-installed copy still
         verifies, which is the whole point of pinning a file of unrecorded provenance.
         """
-        backend = backend_affinity(asset)
-        if backend not in ('all', self.backend_id):
-            return f'Select the {backend} backend explicitly before installing or verifying this model (active: {self.backend_id}).'
+        blocked = self._backend_block(asset)
+        if blocked: return blocked
         try:target=self.destination(asset)
         except ValueError as exc:return str(exc)
         moved=self.elsewhere(asset,extra)
-        if moved:return extra_model_paths.note(moved)   # installing would fetch a second copy
-        if present is None:present=target.is_file()
+        if present is None and not moved: present=target.is_file()
+        return self._availability_block(asset, moved, present)
+
+    def _backend_block(self, asset):
+        backend = backend_affinity(asset)
+        if backend not in ('all', self.backend_id):
+            return f'Select the {backend} backend explicitly before installing or verifying this model (active: {self.backend_id}).'
+
+    @staticmethod
+    def _availability_block(asset, moved, present):
+        if moved: return extra_model_paths.note(moved)
         if not present:
             try:download_source_provider(asset.get('url') or '')
             except ValueError:return 'No curated source is pinned; copy this file in by hand'
@@ -161,23 +170,25 @@ class ModelLibrary:
     def _snapshot_row(self, asset, extra=None):
         validate_pins(asset)   # a malformed pin (bad file, missing bytes or sha256) is refused on its own row
         item = dict(asset)
-        try: path = self.locate(asset)
+        receipt = load(self.state / (asset["id"] + ".json"), {})
+        if not isinstance(receipt, dict): receipt = {}
+        try:
+            primary = self.locate(asset)
+            moved = None if primary.exists() else self.moved(asset["file"], extra)
+            path = moved or primary
+            present = path.is_file()
+            identity = file_identity(path) if present else None
+            # Never promote an observation through a link introduced mid-read. A later request
+            # always checks afresh; no snapshot result is reused by the installer.
+            self.locate(asset)
         except LinkedPathError:
-            # #1127: refuse the linked row and keep every other row. The file may exist through the link (ComfyUI
-            # follows it), so presence is reported; it is never verified or installed through the link.
-            checked_id(asset['id'])
-            receipt = load(self.state / (asset["id"] + ".json"), {})
             shown = self.models / relative_model_path(asset["file"])
             item.update(path=str(shown), present=shown.is_file(), size_matches=False, verified=False, verification='linked-path-refused',
-                        installable=False, install_note=LINKED_ROW_NOTE, download=receipt if isinstance(receipt, dict) else {})
+                        installable=False, install_note=LINKED_ROW_NOTE, download=receipt)
             return item
-        moved = self.elsewhere(asset, extra); path = moved or path
-        present = path.is_file()
-        blocked = self.install_block(asset, present, extra)
-        checked_id(asset['id'])
-        receipt = load(self.state / (asset["id"] + ".json"), {})
-        if not isinstance(receipt,dict):receipt={}
-        identity = file_identity(path) if present else None
+        blocked = self._backend_block(asset)
+        if not blocked:
+            blocked = MANUAL_FORMAT if primary.suffix != INSTALL_SUFFIX else self._availability_block(asset, moved, present)
         matches = present and identity['size'] == asset["bytes"]
         verified = bool(backend_affinity(asset) in ('all', self.backend_id) and matches and receipt.get('version')==2 and receipt.get("status")=="installed"
                         and receipt.get("sha256")==asset["sha256"] and receipt.get('path')==str(path)
@@ -200,6 +211,15 @@ class ModelLibrary:
                                    install_note="This pin is malformed and was not checked: " + str(exc)[:200]))
         folders = [self._folder_row(key, label) for key, label in FOLDERS.items()]
         folders += [{"id": key, "label": label, "path": str(self.folder(key))} for key, label in [("input", "Reference inputs"), ("output", "Generated outputs"), ("workflows", "Editable workflows"), ("downloads", "Browser downloads")]]
+        inventory = self.inventory(extra)
+        disk = shutil.disk_usage(self.models if self.models.exists() else self.root)
+        return {"assets": assets, "collections": manifest.get("collections", []), "folders": folders,
+                "inventory": inventory, "storage": {"free_bytes": disk.free, "total_bytes": disk.total, "reserve_bytes": RESERVE_BYTES},
+                "extra_folders_problem": extra_problem, "model_root": str(self.models), "backend_id": self.backend_id}
+
+    def inventory(self, extra=None):
+        """List current model files. Filenames are not evidence of receipt validity or installability."""
+        if extra is None: extra = self.extra()
         inventory = []
         if self.models.is_dir():
             for path in self.models.rglob("*"):
@@ -219,10 +239,7 @@ class ModelLibrary:
                         size = path.stat().st_size
                     except OSError: continue
                     listed.add(file); inventory.append({"file": file, "bytes": size, "folder": folder, "elsewhere": str(path)})
-        disk = shutil.disk_usage(self.models if self.models.exists() else self.root)
-        return {"assets": assets, "collections": manifest.get("collections", []), "folders": folders,
-                "inventory": inventory, "storage": {"free_bytes": disk.free, "total_bytes": disk.total, "reserve_bytes": RESERVE_BYTES},
-                "extra_folders_problem": extra_problem, "model_root": str(self.models), "backend_id": self.backend_id}
+        return inventory
 
     def _validated_asset(self, asset_id):
         asset=self.asset(asset_id);self.destination(asset)

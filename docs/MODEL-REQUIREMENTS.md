@@ -62,8 +62,8 @@ Each requirement returns `file`, `folder`, `path`, `present`, `note`, `asset_id`
 | `installable: true` | A unique valid pin passed the existing installer policy for this model root. |
 | `install_note` | Why installation is unavailable; pin-only kinds, absent sources and a different backend root are distinguished. |
 
-Health reads the manifest once and shares a per-call file-observation cache across
-presets. It does not run recursive inventory scans, hash weights, start installers,
+Health reads the manifest once, indexes pins by exact path (retaining duplicate
+pins), and shares a per-call file-observation cache across presets. It does not run recursive inventory scans, hash weights, start installers,
 create model folders or switch environments. The next health call observes files
 again. Existing cached schema discovery remains unchanged. Non-`_name` model enums
 are checked too; file presence cannot override a live loader enum's disagreement.
@@ -71,6 +71,15 @@ One active endpoint's schema is not applied to a different backend's presets.
 Schema-fetch failure still reports `schema_available: false`, even when local files
 are present. Known local missing files remain visible on an online endpoint with an
 unavailable schema. Offline endpoint behavior keeps its existing offline response.
+
+Static workflow JSON inspection is a separate filename-only report: it reads the
+same live file inventory shown by the library, without processing curated-pin
+receipts, and skips the inventory when no model filenames were selected. A filename
+match is not an installation decision, checksum proof or preset readiness result.
+The library's detailed pin rows still inspect receipts and file identity for each
+request, and recheck child-link policy before returning the observation. No new
+snapshot or file-presence cache is kept between requests; the installer
+retains its independent checks. A filesystem change after a read remains possible.
 
 The legacy `missing_models` response also carries explicit unresolved diagnostics so
 old UI consumers cannot interpret unknown dependencies as ready. The dependency

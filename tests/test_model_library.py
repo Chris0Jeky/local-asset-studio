@@ -36,6 +36,65 @@ class ModelLibraryTests(unittest.TestCase):
         self.assertEqual(self.lib.destination(self.asset).read_bytes(),self.body)
         self.assertTrue(self.lib.snapshot()['assets'][0]['verified'])
         self.assertFalse((self.lib.state/'install.lock').exists())
+    def test_inventory_looks_for_missing_pin_once_and_observes_new_file_next_request(self):
+        with patch.object(self.lib, 'moved', wraps=self.lib.moved) as moved:
+            row = self.lib.snapshot()['assets'][0]
+            self.assertFalse(row['present'])
+            self.assertEqual(moved.call_count, 1)
+            target = self.lib.destination(self.asset)
+            target.parent.mkdir(parents=True)
+            target.write_bytes(self.body)
+            row = self.lib.snapshot()['assets'][0]
+        self.assertTrue(row['size_matches'])
+        self.assertFalse(row['verified'])
+        self.assertEqual(moved.call_count, 1)
+
+    def test_inventory_rechecks_link_policy_after_reading_identity(self):
+        with patch.object(models, 'urlopen', return_value=Reply(self.body)):
+            self.lib.install('demo')
+        target = self.lib.destination(self.asset)
+        original = models.file_identity
+        def change_parent(path):
+            identity = original(path)
+            moved = self.root / 'relocated'
+            target.parent.rename(moved)
+            self.link_directory(target.parent, moved)
+            return identity
+        with patch.object(models, 'file_identity', side_effect=change_parent):
+            row = self.lib.snapshot()['assets'][0]
+        self.assertEqual(row['verification'], 'linked-path-refused')
+        self.assertFalse(row['verified'])
+        self.assertFalse(row['installable'])
+
+    def test_missing_pin_rechecks_link_policy_after_alternate_folder_lookup(self):
+        primary = self.lib.destination(self.asset)
+        alternate = self.root / 'relocated'
+        alternate.mkdir()
+        primary.parent.parent.mkdir(parents=True)
+        def lookup(*args):
+            self.link_directory(primary.parent, alternate)
+            return None
+        with patch.object(self.lib, 'moved', side_effect=lookup):
+            row = self.lib.snapshot()['assets'][0]
+        self.assertEqual(row['verification'], 'linked-path-refused')
+        self.assertFalse(row['present'])
+        self.assertFalse(row['verified'])
+        self.assertFalse(row['installable'])
+
+    def test_verified_receipt_cannot_hide_fresh_size_change(self):
+        with patch.object(models,'urlopen',return_value=Reply(self.body)):
+            self.lib.install('demo')
+        target = self.lib.destination(self.asset)
+        original = models.load
+        def read_receipt(path, default):
+            record = original(path, default)
+            target.write_bytes(b'changed size fixture')
+            return record
+        with patch.object(models, 'load', side_effect=read_receipt):
+            row = self.lib.snapshot()['assets'][0]
+        self.assertFalse(row['size_matches'])
+        self.assertFalse(row['verified'])
+
     def test_hash_failure_keeps_partial_and_existing_file_is_preserved(self):
         with patch.object(models,'urlopen',return_value=Reply(b'x'*len(self.body))):
             with self.assertRaisesRegex(ValueError,'checksum'):self.lib.install('demo')
