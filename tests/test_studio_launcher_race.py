@@ -76,6 +76,16 @@ SLOW_IDENTITY = "if ($global:IdentityCalls -lt 5) { throw 'Winner still initiali
 
 @unittest.skipUnless(POWERSHELL, 'PowerShell executable required for inert launcher race')
 class LauncherRaceTests(unittest.TestCase):
+    # A guard against a hang, not a speed check: the first PowerShell start in a process takes
+    # 4 s on a hosted runner and once took over 30 s, where a warm one takes 0.5 s (see #1410).
+    PWSH_TIMEOUT = 90
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        subprocess.run([POWERSHELL, '-NoProfile', '-Command', 'exit'],
+                       capture_output=True, text=True, timeout=cls.PWSH_TIMEOUT)
+
     def run_launcher(self, has_exited, owning, identity, parent=1):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -95,7 +105,7 @@ class LauncherRaceTests(unittest.TestCase):
                                       .replace('__PARENT__', str(parent))
                                       .replace('__IDENTITY__', identity), encoding='utf-8')
             result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                                     '-File', str(wrapper)], capture_output=True, text=True, timeout=30)
+                                     '-File', str(wrapper)], capture_output=True, text=True, timeout=self.PWSH_TIMEOUT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             outcome = json.loads(result.stdout.strip().splitlines()[-1])
             pidfile = root / '.runtime/server.pid'
