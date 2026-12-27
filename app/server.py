@@ -2332,7 +2332,8 @@ class Studio:
         except (URLError, OSError, ValueError): info = {}; available = False
         ui_only = {"Note", "MarkdownNote", "Reroute", "PrimitiveNode", "PrimitiveBoolean", "PrimitiveFloat", "PrimitiveInt"}
         missing_nodes = sorted(set(classes) - set(info) - aliases - ui_only) if available else []
-        inventory = self.library.snapshot()["inventory"]
+        # Only filename observations affect this static report; no models means no disk scan.
+        inventory = self.library.inventory() if models else ()
         names = {m["file"].split("/", 1)[-1] for m in inventory} | {Path(m["file"]).name for m in inventory}
         return {"format": "Visual workflow" if visual else "API graph", "node_count": len(classes), "missing_nodes": missing_nodes,
                 "models": sorted(models), "missing_models": sorted(m for m in models if m not in names), "schema_available": available,
