@@ -117,6 +117,19 @@ class CoroutineLifetimeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("no completion receipt", result.stderr)
 
+    def test_output_of_a_leftover_thread_does_not_hide_the_completion_receipt(self):
+        result = self.run_fixture("""
+            import sys, threading, time, unittest
+            class Fixture(unittest.TestCase):
+                def test_passes_and_leaves_a_writer(self):
+                    def dots():
+                        end = time.monotonic() + 3
+                        while threading.main_thread().is_alive() and time.monotonic() < end:
+                            sys.stderr.write(".")
+                    threading.Thread(target=dots).start()
+        """)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
     def test_unawaited_work_during_passing_test_fails_parent(self):
         result = self.run_fixture("""
             import unittest

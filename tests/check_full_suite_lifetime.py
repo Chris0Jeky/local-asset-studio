@@ -183,9 +183,11 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    if result.stderr.splitlines().count(f"LIFETIME WORKER COMPLETE: {completion_id}") != 1:
-        print("offline suite has no completion receipt or has conflicting receipts "
-              "from its worker; exit 0 alone does not qualify the suite", file=sys.stderr)
+    # Match anywhere in the text: a thread that outlives the suite can write to the
+    # same unbuffered stderr, so the receipt does not always get a line of its own.
+    if f"LIFETIME WORKER COMPLETE: {completion_id}" not in result.stderr:
+        print("offline suite exited 0 with no completion receipt: the worker ended before "
+              "every selected test had run; the last START marker names where", file=sys.stderr)
         return 1
     return 0
 
