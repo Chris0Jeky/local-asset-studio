@@ -100,18 +100,27 @@ def _presence(root, relative, observations, extra=(None, None)):
     return observations[key]
 
 
-def requirements(library, preset, graph, model_root, *, assets=None, observations=None, fingerprints=None, extra=(None, None)):
+def index_pins(assets):
+    """Group same-path pins in declaration order; callers may reuse within one request."""
+    known = {}
+    for asset in assets:
+        if isinstance(asset, dict) and isinstance(asset.get('file'), str):
+            known.setdefault(path_key(asset['file']), []).append(asset)
+    return known
+
+
+def requirements(library, preset, graph, model_root, *, assets=None, known_pins=None, observations=None, fingerprints=None, extra=(None, None)):
     """Project exact paths, cheap presence and existing installer policy. Never write, never hash.
 
     `fingerprints` is production preflight's digest cache; it is read, never refreshed."""
     root = Path(model_root).resolve(); pinned_root = root == library.models.resolve()
     fingerprints = fingerprints if isinstance(fingerprints, dict) else {}
     observations = {} if observations is None else observations
-    assets = library.manifest().get('assets', []) if assets is None else assets
-    known = {}
-    for asset in assets:
-        if isinstance(asset, dict) and isinstance(asset.get('file'), str):
-            known.setdefault(path_key(asset['file']), []).append(asset)
+    if known_pins is None:
+        assets = library.manifest().get('assets', []) if assets is None else assets
+        known = index_pins(assets)
+    else:
+        known = known_pins
     declarations = preset.get('model_files', [])
     if not isinstance(declarations, list): raise ValueError('model_files must be a list of relative model paths')
     declarations = list(dict.fromkeys(declared_path(value) for value in declarations))

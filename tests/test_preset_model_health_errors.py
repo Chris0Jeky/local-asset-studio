@@ -25,6 +25,19 @@ class GraphHealthErrorTests(unittest.TestCase):
             (self.root/preset['graph']).write_text(json.dumps(self.graph), encoding='utf-8')
         with patch.object(threading.Thread, 'start'): self.studio = FakeStudio(self.root, [])
 
+    def test_each_health_request_indexes_the_current_pin_list_once(self):
+        class Counted(list):
+            scans = 0
+            def __iter__(self):
+                self.scans += 1
+                return super().__iter__()
+        pins = Counted([{'file': 'loras/demo.safetensors'}])
+        with patch.object(self.studio.library, 'manifest', return_value={'assets': pins}), \
+             patch.object(self.studio, '_request', return_value={'system': {}}), \
+             patch.object(self.studio, 'node_info', return_value={'FixtureNode': {}}):
+            for count in (1, 2):
+                self.assertEqual(self.studio.health()['missing_models'], {})
+                self.assertEqual(pins.scans, count)
     def assert_isolated(self):
         self.assertTrue(issubclass(server.StudioError, ValueError))
         with self.assertRaises(server.StudioError): self.studio.graph_for(self.presets[0])
