@@ -567,5 +567,22 @@ class BackendSafetyTests(unittest.TestCase):
                     self.assertEqual(argv[3:],tail);self.assertFalse(pidfile.exists(),'only the primary launcher owns comfyui.pid')
                     self.assertTrue(self.manager.matches_configured_process(profile,profile['python'],argv,profile['root']))
 
+    @unittest.skipUnless(os.name=='nt','reads the Windows process list')
+    def test_windows_name_fallback_reads_the_process_list_and_starts_nothing(self):
+        # A name read through a helper program was late on a busy processor, and every launch was refused.
+        with patch('backends.subprocess.run',side_effect=AssertionError('no helper program')),patch('backends.subprocess.Popen',side_effect=AssertionError('no helper program')):
+            self.assertEqual(Path(BackendManager.windows_process_name(os.getpid())).stem.casefold(),Path(__import__('psutil').Process().name()).stem.casefold())
+            self.assertEqual(BackendManager.windows_process_name(4),'System')
+            self.assertIsNone(BackendManager.windows_process_name(3))
+
+    def test_windows_name_fallback_refuses_what_is_no_process_number(self):
+        for pid in (0,-1,None,'4'):self.assertIsNone(BackendManager.windows_process_name(pid))
+
+    def test_windows_name_fallback_closes_the_list_it_could_not_read(self):
+        kernel=Mock();kernel.CreateToolhelp32Snapshot.return_value=7;kernel.Process32FirstW.return_value=0
+        with patch('backends.os.name','nt'),patch('backends.ctypes.WinDLL',return_value=kernel,create=True):
+            self.assertIsNone(BackendManager.windows_process_name(20))
+        kernel.CloseHandle.assert_called_once_with(7);kernel.Process32NextW.assert_not_called()
+
 
 if __name__=='__main__':unittest.main()
