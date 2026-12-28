@@ -1,6 +1,8 @@
 """Explicit switches between known local ComfyUI environments, never package upgrades."""
 from __future__ import annotations
 import copy
+import ctypes
+from ctypes import wintypes
 import json
 import os
 from pathlib import Path
@@ -14,6 +16,13 @@ from urllib.error import HTTPError
 from backend_contracts import connection_refused, endpoint_ready, loopback_port, queue_is_idle, readiness, timed_out
 import backend_state
 import gpu_memory
+
+
+class _ProcessEntry(ctypes.Structure):
+    """PROCESSENTRY32W: one row of Windows' own process list."""
+    _fields_=[('dwSize',wintypes.DWORD),('cntUsage',wintypes.DWORD),('th32ProcessID',wintypes.DWORD),('th32DefaultHeapID',ctypes.c_size_t),
+              ('th32ModuleID',wintypes.DWORD),('cntThreads',wintypes.DWORD),('th32ParentProcessID',wintypes.DWORD),
+              ('pcPriClassBase',wintypes.LONG),('dwFlags',wintypes.DWORD),('szExeFile',wintypes.WCHAR*260)]
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -401,20 +410,14 @@ class BackendManager:
         Windows' own process list answers in milliseconds and needs no rights to the process. 27 Dec 2026: the PowerShell
         this used took 24 to 27 s to start on a busy processor, past its 2 s limit, and every launch was refused."""
         if os.name!='nt' or not isinstance(pid,int) or pid<=0:return None
-        import ctypes
-        from ctypes import wintypes
-        class Entry(ctypes.Structure):
-            _fields_=[('dwSize',wintypes.DWORD),('cntUsage',wintypes.DWORD),('th32ProcessID',wintypes.DWORD),('th32DefaultHeapID',ctypes.c_size_t),
-                      ('th32ModuleID',wintypes.DWORD),('cntThreads',wintypes.DWORD),('th32ParentProcessID',wintypes.DWORD),
-                      ('pcPriClassBase',wintypes.LONG),('dwFlags',wintypes.DWORD),('szExeFile',wintypes.WCHAR*260)]
         kernel=ctypes.WinDLL('kernel32',use_last_error=True)
         kernel.CreateToolhelp32Snapshot.argtypes=[wintypes.DWORD,wintypes.DWORD];kernel.CreateToolhelp32Snapshot.restype=wintypes.HANDLE
         kernel.CloseHandle.argtypes=[wintypes.HANDLE]
-        for step in (kernel.Process32FirstW,kernel.Process32NextW):step.argtypes=[wintypes.HANDLE,ctypes.POINTER(Entry)];step.restype=wintypes.BOOL
+        for step in (kernel.Process32FirstW,kernel.Process32NextW):step.argtypes=[wintypes.HANDLE,ctypes.POINTER(_ProcessEntry)];step.restype=wintypes.BOOL
         snapshot=kernel.CreateToolhelp32Snapshot(2,0)  # TH32CS_SNAPPROCESS
         if snapshot is None or snapshot==ctypes.c_void_p(-1).value:return None
         try:
-            entry=Entry();entry.dwSize=ctypes.sizeof(Entry);more=kernel.Process32FirstW(snapshot,ctypes.byref(entry))
+            entry=_ProcessEntry();entry.dwSize=ctypes.sizeof(entry);more=kernel.Process32FirstW(snapshot,ctypes.byref(entry))
             while more:
                 if entry.th32ProcessID==pid:return entry.szExeFile.strip() or None
                 more=kernel.Process32NextW(snapshot,ctypes.byref(entry))
