@@ -53,6 +53,22 @@ class KnowledgeBaseTests(unittest.TestCase):
 
 
 class AxisTests(unittest.TestCase):
+    def test_offered_and_documented_choices_keep_first_scalar_occurrence(self):
+        import copy
+        preset, kb = copy.deepcopy(PRESET), copy.deepcopy(KB)
+        family = kb['families'][preset['family']]
+        documented = ['z', {}, 'a', 'z', [], 'b', 'a']
+        offered = ['b', [], 'z', {}, 'b', 'a', 'z']
+        family['axes'] = [{'control': 'sampler', 'values': documented}]
+        preset['choices']['sampler'] = offered
+        report = planner.inspect_axes(preset, kb)
+        self.assertEqual(report['axes_available'][0]['values'], ['z', 'a', 'b'])
+        preset['choices']['sampler'] = [[], 'none', {}, 'other', 'none']
+        row = planner.inspect_axes(preset, kb)['axes_withheld'][0]
+        self.assertEqual(row['documented_values'], ['z', 'a', 'b'])
+        self.assertEqual(row['offered_values'], ['none', 'other'])
+        self.assertEqual(documented, ['z', {}, 'a', 'z', [], 'b', 'a'])
+
     def test_only_bound_controls_and_offered_choices_survive(self):
         axes=planner.axes_for(PRESET,KB)
         self.assertEqual([a['id'] for a in axes],['steps','sampler'])

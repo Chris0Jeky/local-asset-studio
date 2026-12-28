@@ -112,6 +112,15 @@ def _held_controls(preset,held):
     return blocked | {key for key in _bound_controls(preset) if _control_pairs(preset,key) & pairs}
 
 
+def _distinct_axis_values(values):
+    """Keep authored order and first-equal scalar, ignoring nested JSON values."""
+    result = []
+    for value in values or []:
+        if not isinstance(value, (dict, list)) and value not in result:
+            result.append(value)
+    return result
+
+
 def _family_axis_records(preset,kb):
     """Bound family axes plus explicit reasons documented choices are unavailable."""
     result=[]
@@ -119,16 +128,12 @@ def _family_axis_records(preset,kb):
         if not isinstance(axis,dict):continue
         control=axis.get('control')
         if not isinstance(control,str) or not _bound(preset,control):continue
-        documented=[]
-        for value in axis.get('values') or []:
-            if not isinstance(value,(dict,list)) and value not in documented:documented.append(value)
+        documented = _distinct_axis_values(axis.get('values'))
         if not documented:continue
         record={'id':axis.get('id') or control,'control':control,
                 'rationale':axis.get('rationale') or '','sources':list(axis.get('sources') or [])}
         if control in CHOICE_CONTROLS:
-            offered=[]
-            for value in ((preset.get('choices') or {}).get(control) or []):
-                if not isinstance(value,(dict,list)) and value not in offered:offered.append(value)
+            offered = _distinct_axis_values((preset.get('choices') or {}).get(control))
             values=[value for value in documented if value in offered]
             if not values:
                 result.append(('withheld',{'id':record['id'],'control':control,
@@ -139,11 +144,6 @@ def _family_axis_records(preset,kb):
         else:values=documented
         result.append(('available',dict(record,values=values)))
     return result
-
-
-def _family_axes(preset,kb):
-    """Bound, currently offered family axes before the accelerator policy."""
-    return [axis for disposition,axis in _family_axis_records(preset,kb) if disposition=='available']
 
 
 def inspect_axes(preset,kb,base_controls=None):
