@@ -396,17 +396,30 @@ class BackendManager:
 
     @staticmethod
     def windows_process_name(pid):
-        """Read one protected Windows process name without trusting psutil's blank fields."""
+        """Read one protected Windows process name without trusting psutil's blank fields.
+
+        Windows' own process list answers in milliseconds and needs no rights to the process. 27 Dec 2026: the PowerShell
+        this used took 24 to 27 s to start on a busy processor, past its 2 s limit, and every launch was refused."""
         if os.name!='nt' or not isinstance(pid,int) or pid<=0:return None
-        # `-Command` consumes trailing arguments, so interpolate only the validated observed integer.
-        command=f'$p=[System.Diagnostics.Process]::GetProcessById({pid});[Console]::Out.Write($p.ProcessName)'
+        import ctypes
+        from ctypes import wintypes
+        class Entry(ctypes.Structure):
+            _fields_=[('dwSize',wintypes.DWORD),('cntUsage',wintypes.DWORD),('th32ProcessID',wintypes.DWORD),('th32DefaultHeapID',ctypes.c_size_t),
+                      ('th32ModuleID',wintypes.DWORD),('cntThreads',wintypes.DWORD),('th32ParentProcessID',wintypes.DWORD),
+                      ('pcPriClassBase',wintypes.LONG),('dwFlags',wintypes.DWORD),('szExeFile',wintypes.WCHAR*260)]
+        kernel=ctypes.WinDLL('kernel32',use_last_error=True)
+        kernel.CreateToolhelp32Snapshot.argtypes=[wintypes.DWORD,wintypes.DWORD];kernel.CreateToolhelp32Snapshot.restype=wintypes.HANDLE
+        kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+        for step in (kernel.Process32FirstW,kernel.Process32NextW):step.argtypes=[wintypes.HANDLE,ctypes.POINTER(Entry)];step.restype=wintypes.BOOL
+        snapshot=kernel.CreateToolhelp32Snapshot(2,0)  # TH32CS_SNAPPROCESS
+        if snapshot is None or snapshot==ctypes.c_void_p(-1).value:return None
         try:
-            result=subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',command],stdin=subprocess.DEVNULL,
-                                  capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=2,check=False,
-                                  creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        except (OSError,subprocess.TimeoutExpired):return None
-        name=result.stdout.strip() if result.returncode==0 else ''
-        return name or None
+            entry=Entry();entry.dwSize=ctypes.sizeof(Entry);more=kernel.Process32FirstW(snapshot,ctypes.byref(entry))
+            while more:
+                if entry.th32ProcessID==pid:return entry.szExeFile.strip() or None
+                more=kernel.Process32NextW(snapshot,ctypes.byref(entry))
+            return None
+        finally:kernel.CloseHandle(snapshot)
 
     def launch_recovery(self, profile, on_spawn=None):
         """Launch exactly one selected profile without switching or stopping any process.
