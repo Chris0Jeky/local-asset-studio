@@ -58,6 +58,14 @@ class RecipeDriftTests(unittest.TestCase):
         self.assertLess(len(result),400);self.assertGreater(shown,0);self.assertLessEqual(shown,6)
         self.assertTrue(result.endswith(f'+{10-shown} more'))
 
+    def test_omitted_fields_and_nodes_share_one_accurate_count(self):
+        old = {'2': node('Old', same=1, dropped='never print')}
+        new = {'2': node('New', same=1, **{f'f{i:04}': i for i in range(800)}),
+               '13': node()}
+        shown = ['node 2 class_type Old→New', 'node 2 New dropped removed']
+        shown += [f'node 2 New f{i:04} added' for i in range(4)]
+        self.assertEqual(recipe_drift.summary(old, new), '; '.join([*shown, '+797 more']))
+
     def test_identical_graphs(self):
         graph={'3':node(steps=30,model=['1',0])}
         self.assertEqual(recipe_drift.summary(graph,copy.deepcopy(graph)),'')

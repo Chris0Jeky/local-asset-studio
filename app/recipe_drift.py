@@ -14,31 +14,48 @@ def summary(old, new):
         text=str(item) if item is None or isinstance(item,(bool,int,float)) else None
         return text if text is not None and len(text)<=40 else None
     def link(item): return isinstance(item,list) and len(item)==2 and isinstance(item[0],str) and type(item[1]) is int
-    changes=[]
-    for node_id in sorted(old.keys() | new.keys(),key=order):
-        before=old.get(node_id);after=new.get(node_id)
-        before=before if isinstance(before,dict) else {};after=after if isinstance(after,dict) else {}
-        prefix='node '+label(node_id)
-        if node_id not in new: changes.append(f'{prefix} {label(before.get("class_type",""))} removed'.replace('  ',' '));continue
-        if node_id not in old: changes.append(f'{prefix} {label(after.get("class_type",""))} added'.replace('  ',' '));continue
-        if before.get('class_type')!=after.get('class_type'):
-            changes.append(f'{prefix} class_type {label(before.get("class_type","?"))}→{label(after.get("class_type","?"))}')
-        prefix+=' '+label(after.get('class_type','')) if after.get('class_type') else ''
-        left=before.get('inputs');right=after.get('inputs')
-        left=left if isinstance(left,dict) else {};right=right if isinstance(right,dict) else {}
-        for field in sorted(left.keys() | right.keys()):
-            name=f'{prefix} {label(field)}'
-            if field not in right: changes.append(name+' removed');continue
-            if field not in left: changes.append(name+' added');continue
-            if left[field]==right[field]: continue
-            if link(left[field]) or link(right[field]): changes.append(name+' link changed');continue
-            a=value(field,left[field]);b=value(field,right[field])
-            detail=f'{a}→{b}' if a is not None and b is not None else 'text changed' if isinstance(left[field],str) or isinstance(right[field],str) else 'value changed'
-            changes.append(name+' '+detail)
-    shown=changes[:6]
+    def field_change(name, left, right, field):
+        if field not in right: return name+' removed'
+        if field not in left: return name+' added'
+        if link(left[field]) or link(right[field]): return name+' link changed'
+        a=value(field,left[field]);b=value(field,right[field])
+        detail=f'{a}→{b}' if a is not None and b is not None else 'text changed' if isinstance(left[field],str) or isinstance(right[field],str) else 'value changed'
+        return name+' '+detail
+
+    shown = []
+    total = 0
+    for node_id in sorted(old.keys() | new.keys(), key=order):
+        before = old.get(node_id); after = new.get(node_id)
+        before = before if isinstance(before, dict) else {}
+        after = after if isinstance(after, dict) else {}
+        prefix = 'node ' + label(node_id) if len(shown) < 6 else ''
+        if node_id not in old or node_id not in new:
+            total += 1
+            if len(shown) < 6:
+                node, action = (after, 'added') if node_id not in old else (before, 'removed')
+                shown.append(f'{prefix} {label(node.get("class_type",""))} {action}'.replace('  ', ' '))
+            continue
+        if before.get('class_type') != after.get('class_type'):
+            total += 1
+            if len(shown) < 6:
+                shown.append(f'{prefix} class_type {label(before.get("class_type","?"))}→{label(after.get("class_type","?"))}')
+        if len(shown) < 6 and after.get('class_type'):
+            prefix += ' ' + label(after['class_type'])
+        left = before.get('inputs'); right = after.get('inputs')
+        left = left if isinstance(left, dict) else {}
+        right = right if isinstance(right, dict) else {}
+        fields = left.keys() | right.keys()
+        # Ordering and formatting matter only for the six display candidates.
+        for field in sorted(fields) if len(shown) < 6 else fields:
+            if field in left and field in right and left[field] == right[field]:
+                continue
+            total += 1
+            if len(shown) < 6:
+                shown.append(field_change(f'{prefix} {label(field)}', left, right, field))
+    remaining = total - len(shown)
     while shown:
-        remaining=len(changes)-len(shown)
         result='; '.join(shown+([f'+{remaining} more'] if remaining else []))
         if len(result)<400: return result
         shown.pop()
+        remaining += 1
     return ''
