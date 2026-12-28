@@ -1,6 +1,7 @@
 """Quiet-left diagnostics and the prepared Look's durable attribution."""
 import io
 import json
+import random
 import unittest
 from unittest.mock import patch
 
@@ -39,6 +40,28 @@ class TextSafetyTests(unittest.TestCase):
                 self.assertGreater(result[side + '_edge_density'], 0.1)
                 self.assertEqual(result[('right' if side == 'left' else 'left') + '_edge_density'], 0)
                 self.assertEqual(result['comparison'], 'left busier' if side == 'left' else 'left quieter')
+
+    def test_exact_density_matches_scalar_neighbors(self):
+        def expected(rows):
+            edges = [abs(row[x] - row[x + 1]) for row in rows for x in range(len(row) - 1)]
+            edges += [abs(a - b) for upper, lower in zip(rows, rows[1:]) for a, b in zip(upper, lower)]
+            return sum(edge >= 16 for edge in edges) / len(edges)
+
+        # Differences 15 and 16, strong centre seam, odd-width denominator, and both directions.
+        fixtures = [[[0, 15, 255, 239, 224], [16, 31, 255, 239, 223]]]
+        rng = random.Random(2701)
+        for width, height in ((4, 2), (5, 7), (9, 3), (16, 17), (31, 22)):
+            fixtures.append([[rng.randrange(256) for _ in range(width)] for _ in range(height)])
+        for rows in fixtures:
+            width, height = len(rows[0]), len(rows)
+            with self.subTest(size=(width, height)), Image.frombytes(
+                    'L', (width, height), bytes(value for row in rows for value in row)) as source:
+                stream = io.BytesIO()
+                source.save(stream, format='PNG')
+                result = self.metric(stream.getvalue())
+                middle = width // 2
+                self.assertEqual(result['left_edge_density'], expected([r[:middle] for r in rows]))
+                self.assertEqual(result['right_edge_density'], expected([r[middle:] for r in rows]))
 
     def test_decode_and_sampling_budgets(self):
         self.assertLessEqual(max(self.metric(picture('right', (2048, 1024)))['sample_size']), 512)
