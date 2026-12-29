@@ -273,6 +273,49 @@ class UvOverlap(unittest.TestCase):
         self.assertEqual(factory.uv_overlap_texels([lower, [[0.6, 0.6], [0.9, 0.6], [0.6, 0.9]]], 64), 0)
         self.assertGreater(factory.uv_overlap_texels([lower, lower], 64), 50)
 
+    def test_texel_overlap_matches_signed_edge_oracle(self):
+        # Independent scalar half-plane test. Dyadic coordinates keep shared
+        # edges, reversed winding and near-boundary samples reproducible.
+        def cross(a, b, c):
+            return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
+
+        def oracle(tris, res):
+            total = 0
+            for y in range(res):
+                for x in range(res):
+                    point = ((x + 0.5) / res, (y + 0.5) / res)
+                    covers = 0
+                    for a, b, c in tris:
+                        den = cross(a, b, c)
+                        if abs(den) < 1e-14:
+                            continue
+                        if all(cross(u, v, point) / den > 1e-9
+                               for u, v in ((a, b), (b, c), (c, a))):
+                            covers += 1
+                    total += covers > 1
+            return total
+
+        lower = [(0, 0), (1, 0), (0, 1)]
+        upper = [(1, 1), (0, 1), (1, 0)]
+        outside = [(-0.25, 0.25), (0.75, 0.25), (0.25, 1.25)]
+        line = [(0.25, 0.25), (0.5, 0.5), (0.75, 0.75)]
+        tiny = [(0.125, 0.125), (0.1875, 0.125), (0.125, 0.1875)]
+        cases = [[], [lower, upper], [lower, lower[::-1]], [line, lower],
+                 [lower, outside, tiny, tiny[::-1]],
+                 [outside, outside[::-1], upper, lower]]
+        for res in (1, 3, 7, 16, 31):
+            for tris in cases:
+                with self.subTest(res=res, tris=tris):
+                    self.assertEqual(factory.uv_overlap_texels(tris, res), oracle(tris, res))
+
+    def test_texel_overlap_avoids_per_triangle_coordinate_grids(self):
+        from unittest.mock import patch
+        # Two stacked triangles covering texel centres strictly below the
+        # diagonal. Full meshgrid allocation per triangle is unnecessary.
+        triangle = [(0, 0), (1, 0), (0, 1)]
+        with patch("numpy.meshgrid", side_effect=AssertionError("unexpected dense coordinate grid")):
+            self.assertEqual(factory.uv_overlap_texels([triangle, triangle], 16), 120)
+
     def test_degenerate_uv_triangles_are_counted(self):
         self.assertEqual(factory.uv_degenerate([[[0.1, 0.1], [0.2, 0.2], [0.3, 0.3]], [[0, 0], [1, 0], [0, 1]]]), 1)
 
