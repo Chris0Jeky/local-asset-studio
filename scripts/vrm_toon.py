@@ -8,6 +8,7 @@ Godot proof in `tools/godot-toon/`. See docs/ANIME-TOON-KIT.md.
 """
 from __future__ import annotations
 
+from collections import Counter
 import json
 import math
 import struct
@@ -100,6 +101,8 @@ def vrm_springs(doc: dict) -> dict:
     sb = doc.get('extensions', {}).get('VRMC_springBone')
     if not sb: raise ValueError('no VRMC_springBone extension (VRM 1.0 required)')
     names = [n.get('name') for n in doc.get('nodes', [])]
+    # Malformed unused names are immaterial; node_name rejects them when referenced.
+    name_counts = Counter(name for name in names if isinstance(name, str))
 
     def index(value, size, label):
         if type(value) is not int or not 0 <= value < size: raise ValueError(f'{label}: invalid index {value!r}')
@@ -107,7 +110,7 @@ def vrm_springs(doc: dict) -> dict:
 
     def node_name(value, label):
         name = names[index(value, len(names), label)]
-        if not isinstance(name, str) or not name or names.count(name) != 1:
+        if not isinstance(name, str) or not name or name_counts[name] != 1:
             raise ValueError(f'{label}: node {value} needs a unique nonempty name for the Godot proof')
         return name
 

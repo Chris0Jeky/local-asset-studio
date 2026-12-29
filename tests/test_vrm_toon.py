@@ -114,6 +114,14 @@ class SpringTests(unittest.TestCase):
         self.assertEqual(out[0]["gravity_direction"], [0, 0, 0])
         self.assertEqual(out[1]["gravity_direction"], [0, -2, 0])
 
+    def test_unused_nonstring_or_repeated_names_do_not_invalidate_a_chain(self):
+        doc = copy.deepcopy(SPRING_DOC)
+        doc['nodes'].extend({'name': name} for name in ([], {}, 'unused', 'unused', None))
+        self.assertEqual(vrm_toon.vrm_springs(doc), vrm_toon.vrm_springs(SPRING_DOC))
+        doc['extensions']['VRMC_springBone']['springs'][0]['joints'][0]['node'] = 5
+        with self.assertRaisesRegex(ValueError, 'spring 0 joint 0: node 5 needs a unique nonempty name'):
+            vrm_toon.vrm_springs(doc)
+
     def test_refuses_missing_ambiguous_and_out_of_range_named_references(self):
         for case in ("negative-joint", "missing-joint", "bool-joint", "unnamed-joint", "duplicate-name",
                      "missing-center", "missing-collider", "missing-group", "group-collider"):
