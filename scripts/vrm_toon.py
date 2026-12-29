@@ -111,15 +111,18 @@ def vrm_springs(doc: dict) -> dict:
     sb = doc.get('extensions', {}).get('VRMC_springBone')
     if not sb: raise ValueError('no VRMC_springBone extension (VRM 1.0 required)')
     names = [n.get('name') for n in doc.get('nodes', [])]
-    # Malformed unused names are immaterial; node_name rejects them when referenced.
-    name_counts = Counter(name for name in names if isinstance(name, str))
+    name_counts = None
 
     def index(value, size, label):
         if type(value) is not int or not 0 <= value < size: raise ValueError(f'{label}: invalid index {value!r}')
         return value
 
     def node_name(value, label):
+        nonlocal name_counts
         name = names[index(value, len(names), label)]
+        if name_counts is None:
+            # Do not index empty spring tables or count malformed, unused JSON names.
+            name_counts = Counter(n for n in names if isinstance(n, str))
         if not isinstance(name, str) or not name or name_counts[name] != 1:
             raise ValueError(f'{label}: node {value} needs a unique nonempty name for the Godot proof')
         return name

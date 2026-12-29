@@ -116,6 +116,12 @@ class SpringTests(unittest.TestCase):
         self.assertEqual(out[0]["gravity_direction"], [0, 0, 0])
         self.assertEqual(out[1]["gravity_direction"], [0, -2, 0])
 
+    def test_empty_spring_tables_do_not_index_unused_bone_names(self):
+        doc = {'nodes': [{'name': str(i)} for i in range(1000)],
+               'extensions': {'VRMC_springBone': {'springs': [], 'colliders': []}}}
+        with patch.object(vrm_toon, 'Counter', side_effect=AssertionError('no names are referenced')):
+            self.assertEqual(vrm_toon.vrm_springs(doc), {'chains': [], 'colliders': []})
+
     def test_unused_nonstring_or_repeated_names_do_not_invalidate_a_chain(self):
         doc = copy.deepcopy(SPRING_DOC)
         doc['nodes'].extend({'name': name} for name in ([], {}, 'unused', 'unused', None))
