@@ -12,6 +12,7 @@ stops and names the job id. A failed job stops the run. Existing output files ar
 Stdlib only; talks to a running Studio and touches no ComfyUI.
 """
 import argparse, hashlib, http.client, json, os, sys, time
+from collections import Counter
 from pathlib import Path
 from urllib import request as urlrequest
 from urllib.parse import urlsplit
@@ -51,10 +52,11 @@ def value(text):
 def views(folder):
     found=sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in TYPES)
     if not found: raise SystemExit('No .png/.jpg pictures in '+str(folder))
-    names=[p.stem for p in found]
-    clash=sorted({n for n in names if names.count(n)>1})
+    views_by_path=[(p.stem,p) for p in found]
+    counts=Counter(name for name,_ in views_by_path)
+    clash=sorted(name for name,count in counts.items() if count>1)
     if clash: raise SystemExit('Two pictures share a view name (outputs would collide): '+', '.join(clash))
-    return [(p.stem,p) for p in found]
+    return views_by_path
 
 def overrides(folder,names):
     path=folder/'views.json'

@@ -177,6 +177,13 @@ class ViewBatchTests(unittest.TestCase):
         self.run_batch(expect_stop='Not resubmitting: an earlier submission whose outcome is unknown')
         self.assertEqual(len(self.stub.creations),2)
 
+    def test_dry_run_reports_all_duplicate_stems_in_order_before_submission(self):
+        for name in ('c.PNG','a.JPG','notes.txt'): (self.inp/name).touch()
+        stop,_=self.run_batch('--dry-run',expect_stop='Two pictures share a view name')
+        self.assertEqual(str(stop),'Two pictures share a view name (outputs would collide): a, c')
+        self.assertEqual((self.stub.uploads,self.stub.creations),([],[]))
+        self.assertFalse(self.out.exists())
+
     def test_dry_run_prints_the_plan_and_submits_nothing(self):
         _,printed=self.run_batch('--dry-run')
         self.assertEqual((self.stub.uploads,self.stub.creations,self.out.exists()),([],[],False))
