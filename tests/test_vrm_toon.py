@@ -1,4 +1,5 @@
 import copy
+import io
 import json
 import math
 from pathlib import Path
@@ -6,6 +7,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -161,6 +163,22 @@ class SpringTests(unittest.TestCase):
             self.assertEqual(vrm_toon.read_glb_json(src)["nodes"][1]["name"], "Skirt0_1")
             self.assertEqual(vrm_toon.main(["springs", str(src), str(dst)]), 0)
             self.assertEqual(json.loads(dst.read_text(encoding="utf-8"))["chains"][0]["end"], "Skirt0_end")
+
+    def test_reads_only_the_json_chunk_even_with_a_large_binary_tail(self):
+        raw = bytearray(glb(SPRING_DOC)); json_size = len(raw) - 20
+        raw += struct.pack('<II', 1 << 20, 0x004E4942) + bytes(1 << 20)
+        struct.pack_into('<I', raw, 8, len(raw))
+        class Recorded(io.BytesIO):
+            def read(self, size=-1):
+                seen.append(size)
+                return super().read(size)
+        seen = []
+        with patch.object(Path, 'open', return_value=Recorded(raw)):
+            self.assertEqual(vrm_toon.read_glb_json(Path('model.vrm')), SPRING_DOC)
+        self.assertEqual(seen, [20, json_size])
+        with patch.object(Path, 'open', return_value=Recorded(raw[:-1])):
+            with self.assertRaisesRegex(ValueError, 'bad header'):
+                vrm_toon.read_glb_json(Path('short.vrm'))
 
     def test_rejects_non_glb_and_vrm0(self):
         with tempfile.TemporaryDirectory() as d:

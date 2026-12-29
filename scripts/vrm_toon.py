@@ -84,13 +84,23 @@ def face_sdf_image(npz: Path, out: Path) -> dict:
 
 
 def read_glb_json(path: Path) -> dict:
-    data = Path(path).read_bytes()
-    if len(data) < 20: raise ValueError('not a GLB: too short')
-    magic, version, length = struct.unpack_from('<III', data, 0)
-    if magic != GLB_MAGIC or version != 2 or not 20 <= length <= len(data): raise ValueError('not a GLB 2.0: bad header')
-    size, kind = struct.unpack_from('<II', data, 12)
-    if kind != JSON_CHUNK or 20 + size > length: raise ValueError('GLB first chunk is not JSON')
-    return json.loads(data[20:20 + size])
+    with Path(path).open('rb') as source:
+        header = source.read(20)
+        if len(header) < 20: raise ValueError('not a GLB: too short')
+        magic, version, length, size, kind = struct.unpack('<IIIII', header)
+        if source.seekable():
+            actual = source.seek(0, 2)
+            source.seek(20)
+        else:
+            # Preserve the old stream behavior for non-file paths such as FIFOs.
+            import io
+            source = io.BytesIO(source.read())
+            actual = 20 + source.getbuffer().nbytes
+        if magic != GLB_MAGIC or version != 2 or not 20 <= length <= actual: raise ValueError('not a GLB 2.0: bad header')
+        if kind != JSON_CHUNK or 20 + size > length: raise ValueError('GLB first chunk is not JSON')
+        body = source.read(size)
+        if len(body) != size: raise ValueError('not a GLB 2.0: bad header')
+        return json.loads(body)
 
 
 def vrm_springs(doc: dict) -> dict:
