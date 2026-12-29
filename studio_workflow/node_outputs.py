@@ -7,12 +7,12 @@ from __future__ import annotations
 
 
 def outputs(raw: dict) -> tuple[list[dict], list[str]]:
-    result, errors = [], []
+    result, errors, seen = [], [], set()
 
     def port(index, kind, name, is_list):
         if type(index) is not int or not 0 <= index <= 9999:
             errors.append('Output index must be an integer from 0 to 9999')
-        elif any(p['index'] == index for p in result):
+        elif index in seen:
             errors.append('Duplicate output index: ' + str(index))
         elif not isinstance(kind, str) or not kind.strip():
             errors.append('Output ' + str(index) + ' needs a nonempty type string')
@@ -21,6 +21,7 @@ def outputs(raw: dict) -> tuple[list[dict], list[str]]:
         elif type(is_list) is not bool:
             errors.append('Output ' + str(index) + ' list annotation must be boolean')
         else:
+            seen.add(index)
             result.append({'index': index, 'type': kind, 'name': name, 'is_list': is_list})
 
     if 'outputs' in raw:

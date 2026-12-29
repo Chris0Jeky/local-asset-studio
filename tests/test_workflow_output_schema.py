@@ -48,6 +48,24 @@ class OutputSchemaTests(unittest.TestCase):
         self.assertEqual([x['index'] for x in spec['outputs']], [3, 8])
         self.assertIn('Duplicate output index: 3', spec['schema_errors'])
 
+    def test_only_accepted_ports_reserve_indices_and_diagnostics_stay_ordered(self):
+        spec = self.schema({'outputs': [
+            {'index': 7, 'type': None},
+            {'index': 7, 'type': 'IMAGE'},
+            {'index': 7, 'type': 'MASK'},
+            {'index': True, 'type': 'IMAGE'},
+            {'index': 10000, 'type': 'IMAGE'},
+        ]})['nodes']['Broken']
+        self.assertEqual(spec['outputs'], [
+            {'index': 7, 'type': 'IMAGE', 'name': '1', 'is_list': False},
+        ])
+        self.assertEqual(spec['schema_errors'], [
+            'Output 7 needs a nonempty type string',
+            'Duplicate output index: 7',
+            'Output index must be an integer from 0 to 9999',
+            'Output index must be an integer from 0 to 9999',
+        ])
+
     def test_skipped_bad_slot_does_not_renumber_valid_ports(self):
         spec = self.schema({'outputs': [None, {'type': 'IMAGE'}]})['nodes']['Broken']
         self.assertEqual(spec['outputs'][0]['index'], 1)
