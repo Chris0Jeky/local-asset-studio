@@ -1,5 +1,5 @@
 """The model shelf on disposable folders: nothing here reads the installed ComfyUI."""
-import contextlib, importlib.util, io, json, os, tempfile, time, unittest
+import contextlib, http.server, importlib.util, io, json, os, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -7,6 +7,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("model_shelf", ROOT / "scripts/model_shelf.py")
 shelf_tool = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(shelf_tool)
 NAME = "loras/ink.safetensors"
+
+
+def link(at, to):
+    """A folder link that needs no special right on Windows."""
+    if os.name == "nt": __import__("_winapi").CreateJunction(str(to), str(at))
+    else: os.symlink(to, at, target_is_directory=True)
 
 
 class ModelShelf(unittest.TestCase):
@@ -39,6 +45,43 @@ class ModelShelf(unittest.TestCase):
     def test_a_shelf_inside_comfyui_is_refused(self):
         self.assertEqual(self.run_tool("setup", "--shelf", str(self.fast / "shelf"))[0], 2)
         self.assertFalse((self.comfy / "extra_model_paths.yaml").exists())
+
+    def test_two_paths_to_one_folder_never_cost_the_only_copy(self):
+        real = self.base / "real"; self.fast.rename(real); link(self.fast, real)
+        self.assertEqual(self.run_tool("setup", "--shelf", str(real))[0], 2)
+        (self.comfy / "extra_model_paths.yaml").write_text("studio_shelf:\n    base_path: %s/\n    loras: loras/\n" % real.as_posix(), encoding="utf-8")
+        code, text = self.run_tool("park", NAME)
+        self.assertEqual((code, (real / NAME).read_bytes()), (1, b"ink" * 100)); self.assertIn("same file", text)
+
+    def test_a_name_another_folder_would_answer_is_refused(self):
+        other = self.base / "other/loras"; other.mkdir(parents=True); (other / "ink.safetensors").write_bytes(b"INK" * 100)
+        (self.comfy / "extra_model_paths.yaml").write_text("other:\n    base_path: %s/\n    loras: loras/\n" % other.parent.as_posix(), encoding="utf-8")
+        self.setup_shelf(); code, text = self.run_tool("park", NAME)
+        self.assertEqual((code, (self.fast / NAME).exists(), (self.shelf / NAME).exists()), (1, True, False)); self.assertIn("different file", text)
+        (other / "ink.safetensors").write_bytes(b"ink" * 100); self.assertEqual(self.run_tool("park", NAME)[0], 0)
+
+    def test_what_another_backend_opens_and_custom_kinds_stay(self):
+        self.setup_shelf(); direct = "vae/minimax_h3_video_vae_fp16.safetensors"
+        for name in (direct, "ultralytics/bbox/face.pt", "ipadapter/a.safetensors"):
+            (self.fast / name).parent.mkdir(parents=True, exist_ok=True); (self.fast / name).write_bytes(b"x")
+            self.assertEqual((self.run_tool("park", name)[0], (self.fast / name).exists()), (1, True), name)
+        self.assertNotIn("could be parked", next(line for line in self.run_tool("list", "--min-gib", "0")[1].splitlines() if direct in line))
+        self.assertNotIn("ultralytics", (self.comfy / "extra_model_paths.yaml").read_text(encoding="utf-8"))
+
+    def test_a_copy_that_broke_off_does_not_block_the_next(self):
+        self.setup_shelf()
+        with patch.object(shelf_tool.shutil, "copyfileobj", side_effect=OSError("no space left")): self.assertEqual(self.run_tool("park", NAME)[0], 1)
+        self.assertEqual(list((self.shelf / "loras").iterdir()), [])
+        (self.shelf / (NAME + ".shelf-part")).write_bytes(b"half")  # a power cut
+        self.assertEqual(self.run_tool("park", NAME)[0], 0); self.assertEqual([p.name for p in (self.shelf / "loras").iterdir()], ["ink.safetensors"])
+
+    @unittest.skipUnless(os.name == "nt", "names differ by case elsewhere")
+    def test_other_letter_case_is_refused(self):
+        self.setup_shelf(); self.assertEqual(self.run_tool("park", "loras/Ink.safetensors")[0], 1); self.assertTrue((self.fast / NAME).exists())
+
+    def test_a_shelf_with_other_letters_and_spaces_works(self):
+        self.shelf = self.base / "\u041c\u043e\u0434\u0435\u043b\u0438 zwei"; self.setup_shelf(); self.assertEqual(self.run_tool("park", NAME)[0], 0)
+        self.assertTrue((self.shelf / NAME).exists())
 
     def test_park_and_bring_leave_one_copy(self):
         self.setup_shelf(); when = 1_700_000_000; os.utime(self.fast / NAME, (when, when))
@@ -95,7 +138,10 @@ class ModelShelf(unittest.TestCase):
         code, text = self.run_tool("list", "--min-gib", "0"); rows = {line.split()[4 if "not lately" not in line else 5]: line for line in text.splitlines()[:-1]}
         self.assertEqual(code, 0); self.assertNotIn("could be parked", rows[NAME]); self.assertIn("could be parked", rows["loras/old.safetensors"])
 
-        self.assertNotIn("<- could", self.run_tool("list")[1])  # small files are not worth a slower start
+        film = self.comfy / "output/c.mp4"; film.write_bytes(b"\0" * 900_000 + rb'{\"name\": \"d\\\\it\u0027s, old.safetensors\"} "sub\\\\old.safetensors"' + b"\0" * 99)
+        (self.fast / "loras/it's, old.safetensors").write_bytes(b"new")
+        text = self.run_tool("list", "--min-gib", "0")[1]; self.assertNotIn("parked", next(line for line in text.splitlines() if "loras/old" in line)); self.assertNotIn("parked", next(line for line in text.splitlines() if "it's" in line))
+        os.utime(film, (1, 1)); self.assertNotIn("<- could", self.run_tool("list")[1])  # small files are not worth a slower start
 
     def test_doubles_finds_equal_files_under_other_names_only(self):
         self.setup_shelf(); block = b"m" * 2 ** 20
@@ -110,6 +156,15 @@ class RunningFolders(unittest.TestCase):
             self.assertIsNone(shelf_tool.running_folders("http://127.0.0.1:8188", "loras"))
         with patch.object(shelf_tool, "urlopen", side_effect=TimeoutError("late")), self.assertRaises(shelf_tool.Refused):
             shelf_tool.running_folders("http://127.0.0.1:8188", "loras")
+
+    def test_a_running_comfyui_is_read_and_an_unknown_kind_is_not_a_yes(self):
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self): self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"loras": [os.path.abspath("shelf")]}).encode() if self.path == "/internal/folder_paths" else b"no")
+            def log_message(self, *args): pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Answer); self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start(); url = "http://127.0.0.1:%d/" % server.server_port
+        self.assertEqual(shelf_tool.running_folders(url, "loras"), [os.path.normcase(os.path.abspath("shelf"))])
+        with self.assertRaises(shelf_tool.Refused): shelf_tool.running_folders(url, "vae")
 
 
 if __name__ == "__main__": unittest.main()

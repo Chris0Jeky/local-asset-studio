@@ -6,7 +6,8 @@
   python scripts/model_shelf.py bring loras/a.safetensors ...       move back to the fast drive
   python scripts/model_shelf.py doubles                             equal files under any name, in every folder ComfyUI reads
 
-A parked model still works in ComfyUI and the Studio; it only loads more slowly. ComfyUI reads the folder list when it starts,
+A parked model still works in the main ComfyUI and the Studio; it only loads more slowly. Files the Studio's other backends open
+directly are refused, and only the folder kinds ComfyUI itself knows can move. ComfyUI reads the folder list when it starts,
 so after `setup` a park copies, but keeps the fast copy until ComfyUI has been restarted. Every move is copied, read back from the
 target and compared by SHA-256 before the source goes. Nothing is ever overwritten. Standard library only.
 """
@@ -20,12 +21,18 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "app")]
 import extra_model_paths  # noqa: E402
-from model_library import FOLDERS, RESERVE_BYTES  # noqa: E402
+from backend_contracts import H3_FILES, MOSS_FILES, QWEN21_FILES  # noqa: E402
+from model_library import RESERVE_BYTES  # noqa: E402
 
 GROUP = "studio_shelf"
+KINDS = ("checkpoints", "diffusion_models", "text_encoders", "loras", "vae", "controlnet", "clip_vision", "upscale_models")  # a custom node's own kind would lose its main folder
+ALSO_READ = {"diffusion_models": "unet", "text_encoders": "clip", "controlnet": "t2i_adapter"}  # ComfyUI's older names
+DIRECT = {"/".join(Path(path).parts[-2:]).lower() for _, path in (*H3_FILES, *MOSS_FILES, *QWEN21_FILES)}  # opened below ComfyUI/models by another backend
 GIB = 2 ** 30
 BLOCK = 8 * 2 ** 20
-NAMED = re.compile(rb"[\w.\-+ ()\[\]]+\.(?:safetensors|gguf|ckpt|pth|pt|onnx|bin|sft)")
+ENDS = (".safetensors", ".gguf", ".ckpt", ".pth", ".pt", ".onnx", ".bin", ".sft")
+NAMED = re.compile(rb'"([^"\x00-\x1f]{1,300}\.(?:safetensors|gguf|ckpt|pth|pt|onnx|bin|sft))\\?"')
+MADE = (".png", ".webp", ".json", ".mp4", ".webm", ".mkv", ".gif", ".glb", ".flac")
 
 
 class Refused(Exception):
@@ -50,14 +57,15 @@ def shelf_root(comfy):
 def setup(comfy, shelf):
     shelf = Path(os.path.abspath(shelf))
     if not (comfy / "models").is_dir(): raise Refused("%s has no models folder" % comfy)
-    if shelf.is_relative_to(comfy.resolve()) or comfy.resolve().is_relative_to(shelf): raise Refused("the shelf must lie outside ComfyUI")
+    for own in (comfy, comfy / "models", *(comfy / "models" / kind for kind in KINDS)):  # any of them may be a link
+        if shelf.resolve().is_relative_to(own.resolve()) or own.resolve().is_relative_to(shelf.resolve()): raise Refused("the shelf must lie outside ComfyUI")
     source = comfy / extra_model_paths.NAME
     before = source.read_text(encoding="utf-8") if source.exists() else ""
     if GROUP in extra_model_paths.parse(before): raise Refused("%s already names a shelf: %s" % (source.name, shelf_root(comfy)))
-    lines = ["%s:" % GROUP, "    base_path: %s/" % json.dumps(shelf.as_posix())[1:-1]] + ["    %s: %s/" % (name, name) for name in FOLDERS]
+    lines = ["%s:" % GROUP, "    base_path: %s/" % shelf.as_posix()] + ["    %s: %s/" % (name, name) for name in KINDS]
     after = before + ("\n" if before and not before.endswith("\n") else "") + "\n".join(lines) + "\n"
     if extra_model_paths.parse(after)[GROUP]["base_path"] != shelf.as_posix() + "/": raise Refused("this folder name cannot be written to the list")
-    for name in FOLDERS: (shelf / name).mkdir(parents=True, exist_ok=True)
+    for name in KINDS: (shelf / name).mkdir(parents=True, exist_ok=True)
     if before: shutil.copy2(source, source.with_name(source.name + time.strftime(".before-%Y%m%d-%H%M%S")))
     part = source.with_name(source.name + ".part"); part.write_text(after, encoding="utf-8"); os.replace(part, source)
     return shelf
@@ -66,17 +74,17 @@ def setup(comfy, shelf):
 def model_files(base):
     """{folder/name: size} below one models folder; links are not followed."""
     found = {}
-    for kind in FOLDERS:
-        for at, folders, names in os.walk(base / kind):
+    for kind in (*KINDS, *ALSO_READ.values()):
+        for at, _, names in os.walk(base / kind):
             for name in names:
                 path = Path(at, name)
-                if name.lower().endswith((".safetensors", ".gguf", ".ckpt", ".pth", ".pt", ".onnx", ".bin", ".sft")) and not path.is_symlink():
+                if name.lower().endswith(ENDS) and not path.is_symlink():
                     found[path.relative_to(base).as_posix()] = path.stat().st_size
     return found
 
 
 def recent(top, since):
-    """(path, time) of pictures and workflows below `top` that are newer than `since`."""
+    """(path, time) of results and workflows below `top` that are newer than `since`."""
     pending = [top]
     while pending:
         try: entries = list(os.scandir(pending.pop()))
@@ -84,15 +92,22 @@ def recent(top, since):
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False): pending.append(entry.path)
-                elif entry.name.lower().endswith((".png", ".webp", ".json")) and (when := entry.stat().st_mtime) >= since: yield entry.path, when
+                elif entry.name.lower().endswith(MADE) and (when := entry.stat().st_mtime) >= since: yield entry.path, when
             except OSError: continue
 
 
 def last_use(comfy, since):
-    """{file name: time} since then, from the workflows ComfyUI writes into its pictures and saves. A deleted picture leaves no trace."""
+    """{file name: time} since then, from the workflows ComfyUI writes at the start or end of its results. A deleted result leaves no trace."""
+    def plain(hit):
+        text = hit.decode("utf-8", "replace")
+        try: text = json.loads('"%s"' % text)
+        except ValueError: pass
+        return re.split(r"[\\/]", text)[-1].lower()
     def look(row):
         try:
-            with open(row[0], "rb") as stream: return row[1], {hit.decode("latin1").strip().rsplit("\\", 1)[-1].lower() for hit in NAMED.findall(stream.read(400_000))}
+            with open(row[0], "rb") as stream:
+                head = stream.read(400_000); stream.seek(0, 2); stream.seek(max(len(head), stream.tell() - 400_000))
+                return row[1], {plain(hit) for part in (head, stream.read()) for hit in NAMED.findall(part)}
         except OSError: return 0, ()
     used = {}
     with ThreadPoolExecutor(12) as pool:
@@ -113,38 +128,53 @@ def running_folders(url, kind):
     try:
         with urlopen("%s://%s/internal/folder_paths" % urlsplit(url)[:2], timeout=20) as answer: return [os.path.normcase(os.path.abspath(p)) for p in json.load(answer)[kind]]
     except ConnectionRefusedError: return None
-    except OSError as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         if isinstance(getattr(exc, "reason", None), ConnectionRefusedError): return None
-        raise Refused("ComfyUI did not say which folders it reads, so nothing was removed: %s" % exc) from exc
+        raise Refused("ComfyUI did not say which folders it reads, so the original stays: %r" % exc) from exc
 
 
 def inside(base, relative):
     relative = relative.replace("\\", "/")
     parts = relative.split("/")
     path = base.joinpath(*parts)
-    if len(parts) < 2 or parts[0] not in FOLDERS or any(p in ("", ".", "..") or ":" in p for p in parts): raise Refused("%s is not `folder/file` below the models folder" % relative)
-    if path.resolve() != Path(os.path.abspath(base.resolve() / relative)): raise Refused("%s is reached through a link" % relative)
+    if len(parts) < 2 or parts[0] not in KINDS or any(p in ("", ".", "..") or ":" in p for p in parts): raise Refused("%s is not `folder/file` below the models folder, with one of these folders: %s" % (relative, ", ".join(KINDS)))
+    if str(path.resolve()) != str(base.resolve().joinpath(*parts)): raise Refused("%s is reached through a link, or its letters are written differently on disk" % relative)
     return path
 
 
-def move(source_base, target_base, relative, may_remove):
+def same_name(comfy, relative):
+    """Other files the main ComfyUI could load under this name: the older folder names and every folder of its list."""
+    more, problem = extra_model_paths.folders(comfy)
+    if problem: raise Refused(problem)
+    kind, name = relative.replace("\\", "/").split("/", 1)
+    bases = [comfy / "models" / ALSO_READ[kind]] if kind in ALSO_READ else []
+    return [path for base in (*bases, *more.get(kind, [])) if (path := base / name).is_file()]
+
+
+def move(source_base, target_base, relative, others, may_remove):
     """Copy, read back, compare, then remove the source if `may_remove()` agrees. Returns what happened."""
     source, target = inside(source_base, relative), inside(target_base, relative)
+    if "/".join(source.parts[-2:]).lower() in DIRECT: raise Refused("another backend of the Studio opens %s in ComfyUI's own folder" % relative)
     if not source.is_file(): raise Refused("%s is not in %s" % (relative, source_base))
     was = source.stat()
     if was.st_nlink > 1: raise Refused("%s has another name on this drive (a hard link), so moving it frees nothing" % relative)
+    if target.exists() and os.path.samefile(source, target): raise Refused("both folders lead to the same file")
     before = digest(source)
-    if target.exists():
-        if target.stat().st_size != was.st_size or digest(target) != before: raise Refused("%s exists on both sides with different content" % relative)
-    else:
+    for path in others:
+        if path != target and not os.path.samefile(path, source) and digest(path) != before: raise Refused("%s holds a different file under this name, and ComfyUI could load that one instead" % path.parent)
+    if not target.exists():
         if shutil.disk_usage(target_base).free - was.st_size < RESERVE_BYTES: raise Refused("%s would leave less than 20 GiB free on the target drive" % relative)
         target.parent.mkdir(parents=True, exist_ok=True)
-        part = target.with_name(target.name + ".part")
-        with open(source, "rb") as read, open(part, "xb") as write:
-            shutil.copyfileobj(read, write, BLOCK); write.flush(); os.fsync(write.fileno())
-        os.utime(part, ns=(was.st_atime_ns, was.st_mtime_ns))
-        if digest(part) != before: part.unlink(); raise Refused("%s: the copy differs from the original; the copy was removed" % relative)
-        os.rename(part, target)
+        part = target.with_name(target.name + ".shelf-part")
+        part.unlink(missing_ok=True)  # ours, from a copy that broke off; Windows refuses while another run writes it
+        try:
+            with open(source, "rb") as read, open(part, "xb") as write:
+                shutil.copyfileobj(read, write, BLOCK); write.flush(); os.fsync(write.fileno())
+            os.utime(part, ns=(was.st_atime_ns, was.st_mtime_ns))
+            if digest(part) != before: raise Refused("%s: the copy differs from the original; the copy was removed" % relative)
+            os.rename(part, target)
+        except BaseException: part.unlink(missing_ok=True); raise
+    elif target.stat().st_size != was.st_size or digest(target) != before: raise Refused("%s exists on both sides with different content" % relative)
     now = source.stat()
     if (now.st_size, now.st_mtime_ns) != (was.st_size, was.st_mtime_ns): raise Refused("%s changed during the copy; both files stay" % relative)
     if not may_remove(): return "copied; ComfyUI does not read the shelf yet. Restart it, then park again to free the space"
@@ -159,16 +189,18 @@ def listing(comfy, shelf, idle_days, min_gib):
         if base is None: continue
         for name, size in sorted(model_files(base).items(), key=lambda row: -row[1]):
             when = used.get(name.rsplit("/", 1)[-1].lower())
-            could = place == "fast" and not when and size >= min_gib * GIB
+            could = place == "fast" and not when and size >= min_gib * GIB and name.split("/")[0] in KINDS and name.lower() not in DIRECT
             idle += size if could else 0
             print("%-5s %6.1f GiB  %-10s %s%s" % (place, size / GIB, time.strftime("%Y-%m-%d", time.localtime(when)) if when else "not lately", name, "   <- could be parked" if could else ""))
     print("Could be parked: %.1f GiB (files over %g GiB with no use seen in %d days; other programs that load a model leave no trace here)" % (idle / GIB, min_gib, idle_days))
 
 
 def doubles(comfy):
-    bases = [(comfy / "models" / kind, kind) for kind in FOLDERS] + [(p, kind) for kind, paths in extra_model_paths.folders(comfy)[0].items() for p in paths]
+    more, problem = extra_model_paths.folders(comfy)
+    if problem: raise Refused(problem)
+    bases = [comfy / "models", *(path for paths in more.values() for path in paths)]
     sizes, seen = defaultdict(list), set()
-    for base, _ in bases:
+    for base in bases:
         for at, _, names in os.walk(base):
             for name in names:
                 path = os.path.join(at, name); info = os.stat(path)
@@ -212,7 +244,7 @@ def main(argv=None):
                     return read is None or os.path.normcase(os.path.abspath(shelf / kind)) in read
                 pair = (fast, shelf)
             else: may_remove, pair = (lambda: True), (shelf, fast)
-            try: print("%s: %s" % (name, move(*pair, name, may_remove)), flush=True)
+            try: print("%s: %s" % (name, move(*pair, name, same_name(comfy, name) if "/" in name.replace("\\", "/") else [], may_remove)), flush=True)
             except (Refused, OSError) as exc: failed += 1; print("%s: left as it is. %s" % (name, exc), flush=True)
         return 1 if failed else 0
     except (Refused, ValueError) as exc:
