@@ -11,7 +11,7 @@ directly are refused, and only the folder kinds ComfyUI itself knows can move. C
 so after `setup` a park copies, but keeps the fast copy until ComfyUI has been restarted. Every move is copied, read back from the
 target and compared by SHA-256 before the source goes. Nothing is ever overwritten. Standard library only.
 """
-import argparse, hashlib, json, os, re, shutil, sys, time
+import argparse, contextlib, hashlib, json, os, re, shutil, subprocess, sys, time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -133,6 +133,27 @@ def running_folders(url, kind):
         raise Refused("ComfyUI did not say which folders it reads, so the original stays: %r" % exc) from exc
 
 
+def started(comfy):
+    """Whether any program runs this ComfyUI's main.py, on whatever address. Only asked when the known address is silent."""
+    if os.name != "nt": return False
+    ask = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" | ForEach-Object { $_.CommandLine }; 'end'"
+    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ask], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    lines = done.stdout.splitlines()
+    if done.returncode or lines[-1:] != ["end"]: raise Refused("the running programs could not be listed, so the original stays")
+    return any(re.search(r"(^|[\s\\/\"'])main\.py\b", line) for line in lines)
+
+
+@contextlib.contextmanager
+def alone(shelf):
+    """One mover at a time: two that go opposite ways could each remove the other's copy. The lock ends with the program."""
+    with open(shelf / ".model-shelf.lock", "a+b") as handle:
+        try:
+            if os.name == "nt": import msvcrt; handle.seek(0); msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else: import fcntl; fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: raise Refused("another run of this tool moves models right now") from None
+        yield
+
+
 def inside(base, relative):
     relative = relative.replace("\\", "/")
     parts = relative.split("/")
@@ -151,16 +172,18 @@ def same_name(comfy, relative):
     return [path for base in (*bases, *more.get(kind, [])) if (path := base / name).is_file()]
 
 
-def move(source_base, target_base, relative, others, may_remove):
-    """Copy, read back, compare, then remove the source if `may_remove()` agrees. Returns what happened."""
+def move(source_base, target_base, relative, others, live):
+    """Copy, read back, compare, then remove the source. `live()` names the folders a running ComfyUI reads, or None. Returns what happened."""
     source, target = inside(source_base, relative), inside(target_base, relative)
     if not source.is_file(): raise Refused("%s is not in %s" % (relative, source_base))
     was = source.stat()
     if was.st_nlink > 1: raise Refused("%s has another name on this drive (a hard link), so moving it frees nothing" % relative)
     if target.exists() and os.path.samefile(source, target): raise Refused("both folders lead to the same file")
     before = digest(source)
-    for path in others:
-        if path != target and not os.path.samefile(path, source) and digest(path) != before: raise Refused("%s holds a different file under this name, and ComfyUI could load that one instead" % path.parent)
+    def only_this(paths):
+        for path in paths:
+            if path != target and path.is_file() and not os.path.samefile(path, source) and digest(path) != before: raise Refused("%s holds a different file under this name, and ComfyUI could load that one instead" % path.parent)
+    only_this(others)
     if not target.exists():
         if shutil.disk_usage(target_base).free - was.st_size < RESERVE_BYTES: raise Refused("%s would leave less than 20 GiB free on the target drive" % relative)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -176,7 +199,10 @@ def move(source_base, target_base, relative, others, may_remove):
     elif target.stat().st_size != was.st_size or digest(target) != before: raise Refused("%s exists on both sides with different content" % relative)
     now = source.stat()
     if (now.st_size, now.st_mtime_ns) != (was.st_size, was.st_mtime_ns): raise Refused("%s changed during the copy; both files stay" % relative)
-    if not may_remove(): return "copied; ComfyUI does not read the shelf yet. Restart it, then park again to free the space"
+    read = live()
+    if read is not None:
+        only_this(Path(folder, *Path(relative.replace("\\", "/")).parts[1:]) for folder in read)  # its list may be older than the file
+        if os.path.normcase(os.path.abspath(target_base / relative.replace("\\", "/").split("/")[0])) not in read: return "copied; ComfyUI does not read the shelf yet. Restart it, then park again to free the space"
     source.unlink()
     return "moved"
 
@@ -238,13 +264,13 @@ def main(argv=None):
         for name in args.models:
             kind = name.replace("\\", "/").split("/")[0]
             if args.verb == "park" and name.replace("\\", "/").lower() in DIRECT: failed += 1; print("%s: left as it is. Another backend of the Studio opens it in ComfyUI's own folder" % name, flush=True); continue
-            if args.verb == "park":
-                def may_remove(kind=kind):
-                    read = running_folders(url, kind)
-                    return read is None or os.path.normcase(os.path.abspath(shelf / kind)) in read
-                pair = (fast, shelf)
-            else: may_remove, pair = (lambda: True), (shelf, fast)
-            try: print("%s: %s" % (name, move(*pair, name, same_name(comfy, name) if "/" in name.replace("\\", "/") else [], may_remove)), flush=True)
+            def live(kind=kind):
+                read = running_folders(url, kind)
+                if read is None and started(comfy): raise Refused("a ComfyUI runs on an address this tool does not know, so the original stays. Close it first")
+                return read
+            pair = (fast, shelf) if args.verb == "park" else (shelf, fast)
+            try:
+                with alone(shelf): print("%s: %s" % (name, move(*pair, name, same_name(comfy, name) if "/" in name.replace("\\", "/") else [], live)), flush=True)
             except (Refused, OSError) as exc: failed += 1; print("%s: left as it is. %s" % (name, exc), flush=True)
         return 1 if failed else 0
     except (Refused, ValueError) as exc:

@@ -21,9 +21,9 @@ class ModelShelf(unittest.TestCase):
         self.base = Path(tmp.name).resolve(); self.comfy = self.base / "ComfyUI"; self.shelf = self.base / "shelf"
         self.fast = self.comfy / "models"
         (self.fast / "loras").mkdir(parents=True); (self.fast / NAME).write_bytes(b"ink" * 100)
-        self.reads = None  # ComfyUI is not running
+        self.reads, self.other = None, False  # ComfyUI is not running
         for name, value in (("config", lambda: (self.comfy, "http://127.0.0.1:1")), ("running_folders", lambda url, kind: self.reads),
-                            ("RESERVE_BYTES", 0)):
+                            ("started", lambda comfy: self.other), ("RESERVE_BYTES", 0)):
             mock = patch.object(shelf_tool, name, value); mock.start(); self.addCleanup(mock.stop)
 
     def run_tool(self, *args):
@@ -80,6 +80,21 @@ class ModelShelf(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "names differ by case elsewhere")
     def test_other_letter_case_is_refused(self):
         self.setup_shelf(); self.assertEqual(self.run_tool("park", "loras/Ink.safetensors")[0], 1); self.assertTrue((self.fast / NAME).exists())
+
+    def test_a_comfyui_on_another_address_keeps_the_original(self):
+        self.setup_shelf(); self.other = True; code, text = self.run_tool("park", NAME)
+        self.assertEqual((code, (self.fast / NAME).exists()), (1, True)); self.assertIn("address", text)
+
+    def test_a_running_comfyui_with_an_older_list_is_asked_for_its_folders(self):
+        self.setup_shelf(); old = self.base / "old/loras"; old.mkdir(parents=True); (old / "ink.safetensors").write_bytes(b"INK" * 100)
+        self.reads = [os.path.normcase(str(p)) for p in (self.fast / "loras", old, self.shelf / "loras")]
+        self.assertEqual((self.run_tool("park", NAME)[0], (self.fast / NAME).exists()), (1, True))
+
+    def test_two_runs_never_move_at_once(self):
+        self.setup_shelf()
+        with shelf_tool.alone(self.shelf): code, text = self.run_tool("park", NAME)
+        self.assertEqual((code, (self.fast / NAME).exists()), (1, True)); self.assertIn("another run", text)
+        self.assertEqual(self.run_tool("park", NAME)[0], 0)
 
     def test_a_shelf_with_other_letters_and_spaces_works(self):
         self.shelf = self.base / "\u041c\u043e\u0434\u0435\u043b\u0438 zwei"; self.setup_shelf(); self.assertEqual(self.run_tool("park", NAME)[0], 0)
@@ -153,6 +168,12 @@ class ModelShelf(unittest.TestCase):
 
 
 class RunningFolders(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "asks Windows")
+    def test_any_comfyui_program_counts_and_no_answer_is_not_a_no(self):
+        for lines, found in (("C:/py/python.exe -s ComfyUI\\main.py --port 8189\nend\n", True), ("python.exe -m unittest domain.py\nend\n", False)):
+            with patch.object(shelf_tool.subprocess, "run", return_value=shelf_tool.subprocess.CompletedProcess([], 0, lines, "")): self.assertEqual(shelf_tool.started(Path("x")), found)
+        with patch.object(shelf_tool.subprocess, "run", return_value=shelf_tool.subprocess.CompletedProcess([], 0, "", "")), self.assertRaises(shelf_tool.Refused): shelf_tool.started(Path("x"))
+
     def test_a_stopped_comfyui_and_a_silent_one_are_different_answers(self):
         with patch.object(shelf_tool, "urlopen", side_effect=shelf_tool.__dict__["urlopen"].__globals__["URLError"](ConnectionRefusedError())):
             self.assertIsNone(shelf_tool.running_folders("http://127.0.0.1:8188", "loras"))
