@@ -65,6 +65,8 @@ class ModelShelf(unittest.TestCase):
         for name in (direct, "ultralytics/bbox/face.pt", "ipadapter/a.safetensors"):
             (self.fast / name).parent.mkdir(parents=True, exist_ok=True); (self.fast / name).write_bytes(b"x")
             self.assertEqual((self.run_tool("park", name)[0], (self.fast / name).exists()), (1, True), name)
+        (self.shelf / "vae").mkdir(exist_ok=True); (self.fast / direct).rename(self.shelf / direct)
+        self.assertEqual((self.run_tool("bring", direct)[0], (self.fast / direct).exists()), (0, True))
         self.assertNotIn("could be parked", next(line for line in self.run_tool("list", "--min-gib", "0")[1].splitlines() if direct in line))
         self.assertNotIn("ultralytics", (self.comfy / "extra_model_paths.yaml").read_text(encoding="utf-8"))
 

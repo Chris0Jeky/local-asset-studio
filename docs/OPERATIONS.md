@@ -236,7 +236,7 @@ python scripts/model_shelf.py doubles
 - `park` and `bring` copy, compare SHA-256, then remove the source. The fast copy stays while a running ComfyUI does not read the
   shelf yet: restart ComfyUI and run `park` again.
 - A parked model still works in the main ComfyUI and the Studio; it only loads more slowly. Files that the H3, Qwen-Image 2.1 or MOSS
-  backend opens directly are refused, and so are folder kinds a custom node adds, such as `ultralytics`.
+  backend opens directly are refused, and so are folder kinds a custom node adds, such as `ultralytics`. MOSS reads its own folder list: before you use it, `bring` back any style LoRA of its preset.
 - Two different files under one name are never touched, in any folder ComfyUI reads.
 - `list` finds last use in the workflows saved in ComfyUI's pictures, films and 3D files. A model another program loads leaves no
   trace there, so check before you park it.

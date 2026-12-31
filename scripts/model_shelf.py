@@ -154,7 +154,6 @@ def same_name(comfy, relative):
 def move(source_base, target_base, relative, others, may_remove):
     """Copy, read back, compare, then remove the source if `may_remove()` agrees. Returns what happened."""
     source, target = inside(source_base, relative), inside(target_base, relative)
-    if "/".join(source.parts[-2:]).lower() in DIRECT: raise Refused("another backend of the Studio opens %s in ComfyUI's own folder" % relative)
     if not source.is_file(): raise Refused("%s is not in %s" % (relative, source_base))
     was = source.stat()
     if was.st_nlink > 1: raise Refused("%s has another name on this drive (a hard link), so moving it frees nothing" % relative)
@@ -238,6 +237,7 @@ def main(argv=None):
         shelf, fast, failed = shelf_root(comfy), comfy / "models", 0
         for name in args.models:
             kind = name.replace("\\", "/").split("/")[0]
+            if args.verb == "park" and name.replace("\\", "/").lower() in DIRECT: failed += 1; print("%s: left as it is. Another backend of the Studio opens it in ComfyUI's own folder" % name, flush=True); continue
             if args.verb == "park":
                 def may_remove(kind=kind):
                     read = running_folders(url, kind)
