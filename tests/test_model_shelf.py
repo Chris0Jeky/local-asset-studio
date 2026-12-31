@@ -90,6 +90,13 @@ class ModelShelf(unittest.TestCase):
         self.reads = [os.path.normcase(str(p)) for p in (self.fast / "loras", old, self.shelf / "loras")]
         self.assertEqual((self.run_tool("park", NAME)[0], (self.fast / NAME).exists()), (1, True))
 
+        (self.fast / NAME).rename(self.shelf / NAME)
+        self.assertEqual((self.run_tool("bring", NAME)[0], (self.fast / NAME).exists(), (self.shelf / NAME).exists()), (1, False, True))
+
+    def test_an_escaped_folder_name_is_refused(self):
+        (self.comfy / "extra_model_paths.yaml").write_text('other:\n    base_path: "D:\\\\Shared"\n    loras: loras/\n', encoding="utf-8")
+        self.setup_shelf(); self.assertEqual((self.run_tool("park", NAME)[0], (self.fast / NAME).exists()), (1, True))
+
     def test_two_runs_never_move_at_once(self):
         self.setup_shelf()
         with shelf_tool.alone(self.shelf): code, text = self.run_tool("park", NAME)
@@ -170,7 +177,7 @@ class ModelShelf(unittest.TestCase):
 class RunningFolders(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "asks Windows")
     def test_any_comfyui_program_counts_and_no_answer_is_not_a_no(self):
-        for lines, found in (("C:/py/python.exe -s ComfyUI\\main.py --port 8189\nend\n", True), ("python.exe -m unittest domain.py\nend\n", False)):
+        for lines, found in (("C:/py/python.exe -s ComfyUI\\main.py --port 8189\nend\n", True), ("python.exe -s D:\\studio\\scripts\\h3-launch.py --port 8194\nend\n", True), ("python.exe -m unittest domain.py\nend\n", False)):
             with patch.object(shelf_tool.subprocess, "run", return_value=shelf_tool.subprocess.CompletedProcess([], 0, lines, "")): self.assertEqual(shelf_tool.started(Path("x")), found)
         with patch.object(shelf_tool.subprocess, "run", return_value=shelf_tool.subprocess.CompletedProcess([], 0, "", "")), self.assertRaises(shelf_tool.Refused): shelf_tool.started(Path("x"))
 

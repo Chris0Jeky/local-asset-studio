@@ -134,13 +134,13 @@ def running_folders(url, kind):
 
 
 def started(comfy):
-    """Whether any program runs this ComfyUI's main.py, on whatever address. Only asked when the known address is silent."""
+    """Whether any program runs a ComfyUI main.py or one of the Studio's launchers, on whatever address. Only asked when the known address is silent."""
     if os.name != "nt": return False
-    ask = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" | ForEach-Object { $_.CommandLine }; 'end'"
+    ask = "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter \"Name LIKE 'python%'\" | ForEach-Object { $_.CommandLine }; 'end'"
     done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ask], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     lines = done.stdout.splitlines()
     if done.returncode or lines[-1:] != ["end"]: raise Refused("the running programs could not be listed, so the original stays")
-    return any(re.search(r"(^|[\s\\/\"'])main\.py\b", line) for line in lines)
+    return any(re.search(r"(^|[\s\\/\"'])(main|[a-z0-9]+-launch)\.py\b", line) for line in lines)
 
 
 @contextlib.contextmanager
@@ -167,6 +167,8 @@ def same_name(comfy, relative):
     """Other files the main ComfyUI could load under this name: the older folder names and every folder of its list."""
     more, problem = extra_model_paths.folders(comfy)
     if problem: raise Refused(problem)
+    source = comfy / extra_model_paths.NAME
+    if source.exists() and re.search(r':\s*"[^"\n]*\\', source.read_text(encoding="utf-8")): raise Refused("%s holds a \"quoted\" folder with backslashes, which ComfyUI reads differently from this tool. Write it with / first" % source.name)
     kind, name = relative.replace("\\", "/").split("/", 1)
     bases = [comfy / "models" / ALSO_READ[kind]] if kind in ALSO_READ else []
     return [path for base in (*bases, *more.get(kind, [])) if (path := base / name).is_file()]
@@ -179,11 +181,10 @@ def move(source_base, target_base, relative, others, live):
     was = source.stat()
     if was.st_nlink > 1: raise Refused("%s has another name on this drive (a hard link), so moving it frees nothing" % relative)
     if target.exists() and os.path.samefile(source, target): raise Refused("both folders lead to the same file")
-    before = digest(source)
-    def only_this(paths):
-        for path in paths:
-            if path != target and path.is_file() and not os.path.samefile(path, source) and digest(path) != before: raise Refused("%s holds a different file under this name, and ComfyUI could load that one instead" % path.parent)
-    only_this(others)
+    before, served = digest(source), live()  # asked before anything is written
+    parts = relative.replace("\\", "/").split("/")
+    for path in (*others, *(Path(folder, *parts[1:]) for folder in served or ())):  # a running ComfyUI's list may be older than the file
+        if path != target and path.is_file() and not os.path.samefile(path, source) and digest(path) != before: raise Refused("%s holds a different file under this name, and ComfyUI could load that one instead" % path.parent)
     if not target.exists():
         if shutil.disk_usage(target_base).free - was.st_size < RESERVE_BYTES: raise Refused("%s would leave less than 20 GiB free on the target drive" % relative)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -197,12 +198,9 @@ def move(source_base, target_base, relative, others, live):
             os.rename(part, target)
         except BaseException: part.unlink(missing_ok=True); raise
     elif target.stat().st_size != was.st_size or digest(target) != before: raise Refused("%s exists on both sides with different content" % relative)
+    if served is not None and os.path.normcase(os.path.abspath(target_base / parts[0])) not in served: return "copied; ComfyUI does not read the shelf yet. Restart it, then park again to free the space"
     now = source.stat()
     if (now.st_size, now.st_mtime_ns) != (was.st_size, was.st_mtime_ns): raise Refused("%s changed during the copy; both files stay" % relative)
-    read = live()
-    if read is not None:
-        only_this(Path(folder, *Path(relative.replace("\\", "/")).parts[1:]) for folder in read)  # its list may be older than the file
-        if os.path.normcase(os.path.abspath(target_base / relative.replace("\\", "/").split("/")[0])) not in read: return "copied; ComfyUI does not read the shelf yet. Restart it, then park again to free the space"
     source.unlink()
     return "moved"
 
@@ -266,12 +264,12 @@ def main(argv=None):
             if args.verb == "park" and name.replace("\\", "/").lower() in DIRECT: failed += 1; print("%s: left as it is. Another backend of the Studio opens it in ComfyUI's own folder" % name, flush=True); continue
             def live(kind=kind):
                 read = running_folders(url, kind)
-                if read is None and started(comfy): raise Refused("a ComfyUI runs on an address this tool does not know, so the original stays. Close it first")
+                if read is None and started(comfy): raise Refused("a program runs a main.py or a Studio launcher on an address this tool does not know, so the original stays. Close it first")
                 return read
             pair = (fast, shelf) if args.verb == "park" else (shelf, fast)
             try:
                 with alone(shelf): print("%s: %s" % (name, move(*pair, name, same_name(comfy, name) if "/" in name.replace("\\", "/") else [], live)), flush=True)
-            except (Refused, OSError) as exc: failed += 1; print("%s: left as it is. %s" % (name, exc), flush=True)
+            except (Refused, OSError, subprocess.SubprocessError) as exc: failed += 1; print("%s: left as it is. %s" % (name, exc), flush=True)
         return 1 if failed else 0
     except (Refused, ValueError) as exc:
         print("Nothing was changed. %s" % exc, file=sys.stderr); return 2
