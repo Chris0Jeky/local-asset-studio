@@ -222,6 +222,25 @@ A model may also live on another drive. ComfyUI reads the folders listed in `ext
 the Studio looks there too (`app/extra_model_paths.py`): the file counts as present, Models & setup shows its full path, and the
 Studio never installs, copies or deletes there. The main folder's copy wins. A list that cannot be read is named on the page.
 
+`scripts/model_shelf.py` keeps the models in use on the fast drive and the rest on such a folder, with one copy of each:
+
+```console
+python scripts/model_shelf.py setup --shelf D:/ComfyUI-shelf
+python scripts/model_shelf.py list
+python scripts/model_shelf.py park checkpoints/a.safetensors
+python scripts/model_shelf.py bring checkpoints/a.safetensors
+python scripts/model_shelf.py doubles
+```
+
+- `setup` adds the shelf to `extra_model_paths.yaml` and keeps the old file beside it. ComfyUI reads that list only when it starts.
+- `park` and `bring` copy, compare SHA-256, then remove the source. The fast copy stays while a running ComfyUI does not read the
+  shelf yet: restart ComfyUI and run `park` again.
+- A parked model still works in the main ComfyUI and the Studio; it only loads more slowly. Files that the H3, Qwen-Image 2.1 or MOSS
+  backend opens directly are refused, and so are folder kinds a custom node adds, such as `ultralytics`. MOSS reads its own folder list: before you use it, `bring` back any style LoRA of its preset.
+- Two different files under one name are never touched, in any folder ComfyUI reads.
+- `list` finds last use in the workflows saved in ComfyUI's pictures, films and 3D files. A model another program loads leaves no
+  trace there, so check before you park it.
+
 Three standard-library scripts put a weight into the configured ComfyUI folders. None starts ComfyUI or the
 studio. The HF/Civitai acquisition scripts download named resources, retain failed `.part` transfers, and
 append their receipts to `.runtime/downloads/receipts.json`. Browser intake instead creates an independent
