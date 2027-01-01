@@ -73,6 +73,19 @@ def mask_from(rows):
 
 
 class MaskTests(unittest.TestCase):
+    def test_count_uses_original_luminance_threshold_without_a_binary_scratch_raster(self):
+        samples = Image.frombytes("L", (8, 1), bytes((0, 1, 126, 127, 128, 129, 254, 255)))
+        palette = Image.frombytes("P", (2, 1), bytes((0, 1)))
+        palette.putpalette([255, 255, 255, 0, 0, 0] + [0] * (768 - 6))
+        coloured = Image.frombytes("RGBA", (3, 1), bytes((0, 255, 0, 0, 0, 0, 255, 255, 255, 255, 255, 0)))
+        for mask in (samples, samples.convert("1"), palette, coloured, coloured.convert("RGB"), Image.new("L", (0, 0))):
+            with self.subTest(mode=mask.mode, size=mask.size):
+                original = mask.tobytes()
+                expected = sum(value >= 128 for value in mask.convert("L").tobytes())
+                with patch.object(parallax, "binary", side_effect=AssertionError("unnecessary full-size mask")):
+                    self.assertEqual(parallax.count(mask), expected)
+                self.assertEqual(mask.tobytes(), original)
+
     def test_grow_is_an_exact_square_dilation_and_shrink_its_dual(self):
         rng = random.Random(7); mask = Image.new("L", (40, 30)); mask.putdata([255 if rng.random() < 0.03 else 0 for _ in range(1200)])
         for px in (1, 2, 5):

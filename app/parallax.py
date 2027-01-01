@@ -97,7 +97,12 @@ def minus(first, second): return ImageChops.darker(first, ImageChops.invert(seco
 def either(first, second): return ImageChops.lighter(first, second)
 
 
-def count(mask): return binary(mask).histogram()[255]
+def count(mask):
+    """Count luminances at or above binary's default threshold without materialising a second mask."""
+    if mask.mode == "L":
+        return sum(mask.histogram()[128:])
+    with mask.convert("L") as luminance:
+        return sum(luminance.histogram()[128:])
 
 
 def parts(mask, lit=True):
