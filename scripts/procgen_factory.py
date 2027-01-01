@@ -142,13 +142,16 @@ def uv_overlap_texels(tris, res=UV_RES):
     import numpy as np
     tris = np.asarray(tris, dtype=np.float64).reshape(-1, 3, 2)
     counts = np.zeros((res, res), dtype=np.int32)
+    # All triangles sample the same texel centres. Broadcast slices instead
+    # of materialising two dense coordinate grids for each triangle.
+    axis = (np.arange(res) + 0.5) / res
     for (ax, ay), (bx, by), (cx, cy) in tris:
         den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
         if abs(den) < 1e-14: continue
         x0, x1 = max(0, int(math.floor(min(ax, bx, cx) * res))), min(res, int(math.ceil(max(ax, bx, cx) * res)))
         y0, y1 = max(0, int(math.floor(min(ay, by, cy) * res))), min(res, int(math.ceil(max(ay, by, cy) * res)))
         if x0 >= x1 or y0 >= y1: continue
-        px, py = np.meshgrid((np.arange(x0, x1) + 0.5) / res, (np.arange(y0, y1) + 0.5) / res)
+        px, py = axis[x0:x1][None, :], axis[y0:y1][:, None]
         l1 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / den
         l2 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / den
         inside = (l1 > 1e-9) & (l2 > 1e-9) & (1 - l1 - l2 > 1e-9)
